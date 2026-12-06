@@ -6,3 +6,4 @@ dist/
 .ytmusic-oauth.json
 *.p8
 __pycache__/
+.wrangler/

@@ -7,7 +7,11 @@ npm install
 npm run dev      # http://127.0.0.1:5173
 npm test         # 読み込み・名寄せ・集計のテスト
 npm run model    # Blender でレコード盤のモデル (public/vinyl.glb) を作り直す
+npm run deploy   # Cloudflare Pages に公開（初回は npx wrangler login）
 ```
+
+公開版: https://heavy-rotation-b44.pages.dev
+再生記録は見ている人のブラウザ（IndexedDB）にだけ保存され、サーバーには送りません。公開版で使えるのは ListenBrainz とファイル読み込みです（Spotify / Apple Music / YouTube Music のログインはキーや補助サーバーが必要なので、手元の `npm run dev` のみ）。
 
 ## 最初に一度だけ: ログイン用のキー
 `.env.example` を `.env` にコピーして、使うサービスの値だけ入れ、`npm run dev` を起動し直します。あとは画面のログインボタンを押すだけです。
@@ -45,7 +49,7 @@ YouTube Music には公式の再生履歴 API がないため、非公式ライ�
 
 ## ランキング中の MV / ライブ映像
 各曲の発表中に、YouTube にある公式 MV を流します。MV がなければ同じアーティストのライブ映像を流します。カバー、歌ってみた、ダンス練習、歌詞動画は選びません。動画はサビあたり（MV は全体の約3割、ライブは約2割の位置）から始まります。
-- 動画の検索には YouTube Music の補助サーバー（`npm run yt:install` を一度実行）を使います。ログインやキーは不要です。補助サーバーがなければ、これまでどおりジャケットを表示します。
+- 動画の検索は `functions/yt/videos.js`（Cloudflare Pages Functions。`npm run dev` でも同じコードが動きます）で行います。ログインやキーは不要です。YouTube 側の変更で検索できなくなったときは、これまでどおりジャケットを表示します。
 - 大手レーベルの公式 MV の多くは、YouTube 以外での再生が禁止されています。その場合は次の候補を試し、全部だめならジャケット（上位3曲は試聴音源）に戻します。再生できなかった動画は覚えておき、次の放送からは候補から外します。
 
 ## ランキングの決め方

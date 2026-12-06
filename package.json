@@ -8,7 +8,8 @@
     "test": "node --test",
     "model": "blender -b -P tools/make_vinyl.py",
     "yt:install": "python3 -m venv .venv && .venv/bin/pip install -q ytmusicapi",
-    "apple:token": "node tools/apple_token.mjs"
+    "apple:token": "node tools/apple_token.mjs",
+    "deploy": "vite build && wrangler pages deploy"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.0",
@@ -16,6 +17,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "vite": "^8.4.1"
+    "vite": "^8.4.1",
+    "wrangler": "^4.171.0"
   }
 }
