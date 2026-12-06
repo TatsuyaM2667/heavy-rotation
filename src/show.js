@@ -199,7 +199,7 @@ export async function runShow({ chart, stage, root, onExit }) {
     arm();
     player = new YT.Player(host.firstChild, {
       videoId: list[0].id, width: '100%', height: '100%',
-      playerVars: { autoplay: 1, controls: 0, start: Math.floor(from(list[0])), rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1, fs: 0 },
+      playerVars: { autoplay: 1, controls: 0, start: Math.floor(from(list[0])), rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1, fs: 0, cc_load_policy: 0 },
       events: {
         onReady: ev => {
           if (my !== seq) return;
@@ -214,6 +214,8 @@ export async function runShow({ chart, stage, root, onExit }) {
           const real = ev.target.getVideoData?.().title || '';
           if (NOT_MV.test(real) && i + 1 < list.length) return next();
           clearTimeout(watchdog);
+          // no captions: cc_load_policy alone loses to the viewer's saved caption setting and auto-captions
+          ev.target.unloadModule?.('captions'); ev.target.unloadModule?.('cc');
           // some browsers/embeds ignore `start` and play from 0:00: put it back on the chorus
           if (ev.target.getCurrentTime() < from(list[i]) - 3) ev.target.seekTo(from(list[i]), true);
           scr.dataset.kind = list[i].kind === 'MV' && LIVE.test(real) ? 'LIVE' : list[i].kind;
