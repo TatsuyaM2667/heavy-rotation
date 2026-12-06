@@ -37,11 +37,23 @@ const time = new Intl.DateTimeFormat('ja-JP', { hour: 'numeric', minute: '2-digi
 const auth = () => !!localStorage.getItem('sp_auth');
 let yts = await ytStatus(); // null when the YouTube Music helper isn't running
 
+const stamp = new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const ago = t => {
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? 'たった今' : m < 60 ? `${m}分前` : m < 1440 ? `${Math.round(m / 60)}時間前` : stamp.format(t);
+};
+
 function refresh(msg = status.textContent) {
-  const by = plays.reduce((m, p) => { const s = p.src === 'spotify-api' ? 'spotify' : p.src; m[s] = (m[s] || 0) + p.count; return m; }, {});
+  const by = {}, newest = {};
+  for (const p of plays) {
+    const s = p.src === 'spotify-api' ? 'spotify' : p.src;
+    by[s] = (by[s] || 0) + p.count;
+    if (!(p.ts <= newest[s])) newest[s] = p.ts;
+  }
   document.querySelectorAll('.sources li').forEach(li => {
-    const n = by[li.dataset.src];
-    li.querySelector('output').textContent = n ? `${n.toLocaleString()} 回` : 'なし';
+    const n = by[li.dataset.src], t = newest[li.dataset.src];
+    // the newest play per service shows where a delay sits (e.g. Last.fm → ListenBrainz import running behind)
+    li.querySelector('output').textContent = n ? `${n.toLocaleString()} 回・最新 ${ago(t)}` : 'なし';
     li.classList.toggle('on', !!n);
   });
   const fm = localStorage.getItem('fm_user');
@@ -58,7 +70,7 @@ function refresh(msg = status.textContent) {
   document.querySelector('li[data-src=lastfm]').hidden = !LASTFM_KEY && !by.lastfm;
   const lb = localStorage.getItem('lb_user');
   $('lbForm').hidden = !!lb; $('lbOn').hidden = !lb; $('lbName').textContent = lb || '';
-  $('syncState').textContent = lastSync && linked() ? `${time.format(lastSync)} に更新しました（新しい再生 ${lastAdded.toLocaleString()} 回）。開いている間は5分ごとに更新します。` : '';
+  $('syncState').textContent = lastSync && linked() ? `${time.format(lastSync)} に更新しました（新しい再生 ${lastAdded.toLocaleString()} 回）。開いている間は2分ごとに更新します。` : '';
   $('syncNow').hidden = !linked();
   status.textContent = msg;
   $('clear').hidden = !plays.length;
@@ -239,5 +251,5 @@ $('demo').onclick = () => { unlockAudio(); start(demoPlays()); };
 gsap.fromTo('.wordmark', { fontVariationSettings: "'wdth' 62, 'wght' 900" }, { fontVariationSettings: "'wdth' 125, 'wght' 900", duration: 1.4, ease: 'expo.out' });
 refresh('');
 sync(true);
-setInterval(() => sync(true), 5 * 60000);
+setInterval(() => sync(true), 2 * 60000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });

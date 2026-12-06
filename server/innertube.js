@@ -46,7 +46,9 @@ export function chorusFrom(markers) {
   const n = markers.length;
   if (n < 20) return null;
   const v = markers.map((_, i) => (markers[Math.max(i - 1, 0)].v + markers[i].v + markers[Math.min(i + 1, n - 1)].v) / 3);
-  const lo = Math.floor(n * 0.06), hi = Math.ceil(n * 0.94); // the first seconds are always "hot" (everyone starts there)
+  // the opening is always "hot" (everyone starts there; on new uploads the whole intro is): never pick it
+  const total = markers[n - 1].start + markers[n - 1].len;
+  const lo = Math.max(Math.floor(n * 0.12), markers.findIndex(m => m.start >= Math.min(25, total * 0.3))), hi = Math.ceil(n * 0.94);
   let peak = lo;
   for (let i = lo; i < hi; i++) if (v[i] > v[peak]) peak = i;
   const base = v.slice(lo, hi).sort((a, b) => a - b)[(hi - lo) >> 1];
@@ -56,7 +58,7 @@ export function chorusFrom(markers) {
   while (r < hi - 1 && v[r + 1] >= thr) r++;
   let start = markers[l].start, end = markers[r].start + markers[r].len;
   const mid = (markers[peak].start + markers[peak].start + markers[peak].len) / 2;
-  if (end - start < 20) { start = mid - 12.5; end = mid + 12.5; } // a lone spike: give it a full phrase
+  if (end - start < 20) { start = Math.max(markers[lo].start, mid - 12.5); end = start + 25; } // a lone spike: give it a full phrase
   if (end - start > 45) { start = Math.max(start, mid - 22.5); end = start + 45; }
   start = Math.max(0, start - 1.5); // lead-in so the first word isn't clipped
   return { start: Math.round(start * 10) / 10, end: Math.round(end * 10) / 10 };

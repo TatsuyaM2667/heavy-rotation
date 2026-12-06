@@ -187,6 +187,7 @@ export async function runShow({ chart, stage, root, onExit }) {
     host.innerHTML = '<div></div>';
     let i = 0;
     const from = v => Math.max(0, startAt(v) - (st.revealed ? 0 : lead));
+    st.at = () => startAt(list[i]);
     player = new YT.Player(host.firstChild, {
       videoId: list[0].id, width: '100%', height: '100%',
       playerVars: { autoplay: 1, controls: 0, start: Math.floor(from(list[0])), rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1, fs: 0 },
@@ -203,6 +204,8 @@ export async function runShow({ chart, stage, root, onExit }) {
           // search results carry YouTube Music's short title; the real one can say "Dance Practice" or "Live at …"
           const real = ev.target.getVideoData?.().title || '';
           if (NOT_MV.test(real) && i + 1 < list.length) { i++; return ev.target.loadVideoById({ videoId: list[i].id, startSeconds: from(list[i]) }); }
+          // some browsers/embeds ignore `start` and play from 0:00: put it back on the chorus
+          if (ev.target.getCurrentTime() < from(list[i]) - 3) ev.target.seekTo(from(list[i]), true);
           scr.dataset.kind = list[i].kind === 'MV' && LIVE.test(real) ? 'LIVE' : list[i].kind;
           if (list[i].kind !== 'AUDIO') scr.classList.add('playing'); // official audio: keep the photo and artwork, the iframe only supplies sound
           detectBpm(preview).then(b => { if (my === seq) viz.beat(b); }); // tempo-synced bars: the iframe's audio can't be analysed
@@ -221,10 +224,14 @@ export async function runShow({ chart, stage, root, onExit }) {
     if (!cur) return;
     cur.revealed = true;
     if (cur.failed) return cur.onFail();
+    if (cur.ready && player && player.getCurrentTime?.() < cur.at() - 2) player.seekTo(cur.at(), true); // never reveal the intro
     if (cur.ready && player && !muted) {
       player.unMute();
       const o = { v: 0 };
       gsap.to(o, { v: 80, duration: 0.5, onUpdate: () => player?.setVolume?.(o.v) });
+      // the player sometimes drops an unMute sent while it is still settling a muted start: check and resend
+      const my = seq;
+      [700, 1500, 2500].forEach(ms => setTimeout(() => { if (my === seq && !muted && player?.isMuted?.()) player.unMute(); }, ms));
     }
   };
 

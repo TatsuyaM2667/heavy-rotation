@@ -149,6 +149,9 @@ test('chorusFrom: finds the hot stretch, ignores the intro spike, clamps length'
   assert.ok(spike.end - spike.start >= 25, JSON.stringify(spike));
   const flat = chorusFrom(heat(i => (i > 10 && i < 90 ? 0.9 : 0.3))); // never longer than 45s (+ lead-in)
   assert.ok(flat.end - flat.start <= 47, JSON.stringify(flat));
+  // new upload: the whole intro is hot and decays; the real chorus at 60–85s must still win over the opening
+  const fresh = chorusFrom(heat(i => (i < 12 ? 1 - i * 0.04 : i >= 25 && i < 36 ? 0.7 : 0.35)));
+  assert.ok(fresh.start >= 55 && fresh.start <= 61, JSON.stringify(fresh));
 });
 
 test('pickVideos: official audio despite localised names; covers stay out', async () => {
