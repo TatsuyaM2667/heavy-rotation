@@ -1,0 +1,215 @@
+// Pure data layer: parse exports from each service into one play format, then rank.
+// Play = { title, artist, ts (epoch ms), ms (listened ms), count, src, art? }
+
+const DAY = 86400000;
+const AVG_MS = 210000; // shortcut: YouTube exports carry no duration, so assume 3.5 min per play
+
+export function parseFile(name, text) {
+  if (name.toLowerCase().endsWith('.csv')) return parseAppleCsv(text);
+  const json = JSON.parse(text);
+  if (!Array.isArray(json)) throw new Error(`${name} は読み込めない形式です。Spotify と YouTube は .json、Apple Music は .csv を選んでください。`);
+  const s = json.find(Boolean) || {};
+  if ('master_metadata_track_name' in s) return parseSpotifyExtended(json);
+  if ('trackName' in s && 'endTime' in s) return parseSpotifyAccount(json);
+  if ('header' in s && 'time' in s) return parseYouTube(json);
+  throw new Error(`${name} は読み込めない形式です。Spotify と YouTube は .json、Apple Music は .csv を選んでください。`);
+}
+
+// Spotify "Extended streaming history" (Streaming_History_Audio_*.json)
+function parseSpotifyExtended(rows) {
+  return rows
+    .filter(r => r.master_metadata_track_name && r.ms_played >= 30000) // Spotify counts a stream at 30s
+    .map(r => ({
+      title: r.master_metadata_track_name,
+      artist: r.master_metadata_album_artist_name || '',
+      ts: Date.parse(r.ts), ms: r.ms_played, count: 1, src: 'spotify',
+    }));
+}
+
+// Spotify "Account data" (StreamingHistory_music_*.json)
+function parseSpotifyAccount(rows) {
+  return rows
+    .filter(r => r.trackName && r.msPlayed >= 30000)
+    .map(r => ({
+      title: r.trackName, artist: r.artistName,
+      ts: Date.parse(r.endTime.replace(' ', 'T') + 'Z'), ms: r.msPlayed, count: 1, src: 'spotify',
+    }));
+}
+
+// Google Takeout "watch-history.json" (YouTube + YouTube Music)
+function parseYouTube(rows) {
+  const out = [];
+  for (const r of rows) {
+    const channel = r.subtitles?.[0]?.name || '';
+    const music = r.header === 'YouTube Music' || /( - Topic|VEVO|Official)$/i.test(channel)
+      || /official (music )?video|music video|lyric video|\bM\/?V\b/i.test(r.title || '');
+    if (!music || !r.title) continue; // skip non-music videos and removed videos
+    const title = r.title.replace(/^Watched /, '').replace(/ を視聴しました$/, '');
+    out.push({
+      title, artist: channel.replace(/ - Topic$/, '').replace(/VEVO$/i, ''),
+      ts: Date.parse(r.time), ms: AVG_MS, count: 1, src: 'youtube',
+    });
+  }
+  return out;
+}
+
+// Apple "Apple Music - Play History Daily Tracks.csv" or "Apple Music Play Activity.csv"
+function parseAppleCsv(text) {
+  const [head, ...rows] = csvRows(text);
+  const col = n => head.indexOf(n);
+  const desc = col('Track Description'), date = col('Date Played'), plays = col('Play Count');
+  const dur = col('Play Duration Milliseconds');
+  const song = col('Song Name'), start = col('Event Start Timestamp');
+  const artist = [col('Artist Name'), col('Container Artist Name')].find(i => i >= 0) ?? -1;
+  const out = [];
+  for (const r of rows) {
+    if (desc >= 0 && date >= 0) {
+      const [a, ...t] = (r[desc] || '').split(' - ');
+      const d = r[date];
+      if (!t.length || !/^\d{8}$/.test(d)) continue;
+      out.push({
+        title: t.join(' - '), artist: a,
+        ts: Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), 12),
+        ms: +r[dur] || 0, count: +r[plays] || 1, src: 'apple',
+      });
+    } else if (song >= 0 && start >= 0 && r[song]) {
+      if (dur >= 0 && +r[dur] < 30000) continue;
+      out.push({
+        title: r[song], artist: artist >= 0 ? r[artist] : '',
+        ts: Date.parse(r[start]), ms: +r[dur] || AVG_MS, count: 1, src: 'apple',
+      });
+    }
+  }
+  if (!out.length && desc < 0 && song < 0) throw new Error('Apple Music の .csv ですが、曲名と再生日の列が見つかりません。Play History Daily Tracks.csv を選んでください。');
+  return out;
+}
+
+// RFC4180-ish CSV: quoted fields, escaped quotes, newlines inside quotes
+export function csvRows(text) {
+  const rows = [[]]; let f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') { f += '"'; i++; }
+      else if (c === '"') q = false;
+      else f += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { rows.at(-1).push(f); f = ''; }
+    else if (c === '\n') { rows.at(-1).push(f.replace(/\r$/, '')); f = ''; rows.push([]); }
+    else f += c;
+  }
+  rows.at(-1).push(f.replace(/\r$/, ''));
+  return rows.filter(r => r.length > 1 || r[0]);
+}
+
+export const PERIODS = { week: 7, month: 30, year: 365 };
+
+// Cross-service matching: the same song is spelled differently on each service
+// ("Idol (feat. X)", "Idol - Remastered", "YOASOBI「アイドル」Official Music Video", "YOASOBI - Topic").
+const NOISE = /\s*[(\[（【][^)\]）】]*(feat|ft\.|with|remaster|official|music video|lyric|audio|mv|live|ver\.)[^)\]）】]*[)\]）】]/gi;
+const SEP = /\s*(?:,|&|、|\/| x | feat\.?| ft\.| with )\s*/i;
+// All credited artists, so "Ayase / YOASOBI" and "YOASOBI" can still match.
+export const artistsOf = a => (a || '').normalize('NFKC').replace(/ - Topic$|VEVO$|Official$/i, '')
+  .split(SEP).map(x => x.trim()).filter(Boolean);
+export function normTitle(t, artist) {
+  let s = (t || '').normalize('NFKC');
+  const q = s.match(/「(.+?)」|『(.+?)』/); // JP MV titles put the song in brackets
+  if (q) s = q[1] || q[2];
+  s = s.replace(NOISE, '').replace(/\s+-\s+(.*remaster.*|.*version.*|live.*|mono|stereo)$/i, '');
+  const a = (artist || '').normalize('NFKC').replace(/ - Topic$/, '');
+  if (a && s.toLowerCase().startsWith(a.toLowerCase() + ' - ')) s = s.slice(a.length + 3); // "Artist - Title"
+  return s.toLowerCase().replace(/[\s"'’.!?]/g, '');
+}
+const cache = new WeakMap(); // regex work is the hot path on 100k+ plays
+function ident(p) {
+  let c = cache.get(p);
+  if (!c) cache.set(p, c = { t: normTitle(p.title, p.artist), a: artistsOf(p.artist).map(x => x.toLowerCase().replace(/\s+/g, '')) });
+  return c;
+}
+const SRC = { 'spotify-api': 'spotify', demo: 'spotify' };
+
+// Same song = same normalized title and at least one shared artist.
+function rank(plays) {
+  const byTitle = new Map(), all = [];
+  const find = (t, a) => byTitle.get(t)?.find(e => e.arts.some(x => a.includes(x)));
+  for (const p of plays) {
+    const { t, a } = ident(p), src = SRC[p.src] || p.src;
+    let e = find(t, a);
+    if (!e) {
+      e = { title: p.title, artist: p.artist, plays: 0, ms: 0, art: p.art, by: {}, src, t, arts: [...a] };
+      (byTitle.get(t) || byTitle.set(t, []).get(t)).push(e);
+      all.push(e);
+    } else {
+      for (const x of a) if (!e.arts.includes(x)) e.arts.push(x);
+      if (e.src === 'youtube' && src !== 'youtube') Object.assign(e, { title: p.title, artist: p.artist, src }); // video titles are the noisiest
+    }
+    e.plays += p.count; e.ms += p.ms; e.art ||= p.art;
+    e.by[src] = (e.by[src] || 0) + p.count;
+  }
+  all.sort((x, y) => y.plays - x.plays || y.ms - x.ms).forEach((e, i) => { e.rank = i + 1; });
+  return { entries: all, find };
+}
+
+// Rolling window ending at the newest play (old exports still show something), compared with the window before it.
+export function buildChart(plays, period, size = 20) {
+  if (!plays.length) return null;
+  const days = PERIODS[period];
+  const end = plays.reduce((m, p) => Math.max(m, p.ts), 0) + 1; // spread would overflow the stack on 100k+ plays
+  const start = end - days * DAY, prevStart = start - days * DAY;
+  const cur = plays.filter(p => p.ts >= start && p.ts < end);
+  const prev = rank(plays.filter(p => p.ts >= prevStart && p.ts < start));
+  const ranked = rank(cur);
+  const entries = ranked.entries.slice(0, size).map(e => {
+    const last = prev.find(e.t, e.arts)?.rank ?? null;
+    return { ...e, key: e.t + '\u0000' + e.arts[0], last, move: last == null ? 'new' : last - e.rank };
+  });
+  return { period, start, end, entries, highlights: highlights(cur, ranked.entries.length) };
+}
+
+function highlights(plays, tracks) {
+  const by = f => {
+    const m = new Map();
+    for (const p of plays) { const k = f(p); m.set(k, (m.get(k) || 0) + p.count); }
+    return [...m].sort((a, b) => b[1] - a[1]);
+  };
+  const artists = by(p => artistsOf(p.artist)[0] || '').filter(([a]) => a);
+  const hours = by(p => new Date(p.ts).getHours());
+  return {
+    minutes: Math.round(plays.reduce((s, p) => s + p.ms, 0) / 60000),
+    plays: plays.reduce((s, p) => s + p.count, 0),
+    tracks,
+    bySource: by(p => SRC[p.src] || p.src),
+    artists: artists.length,
+    topArtist: artists[0] || null,
+    peakHour: hours[0]?.[0] ?? null,
+  };
+}
+
+// Demo: plausible year of listening so the show runs without any import.
+const DEMO = [
+  ['Idol', 'YOASOBI'], ['Bling-Bang-Bang-Born', 'Creepy Nuts'], ['Subtitle', 'Official髭男dism'],
+  ['Blinding Lights', 'The Weeknd'], ['Espresso', 'Sabrina Carpenter'], ['Die With A Smile', 'Lady Gaga & Bruno Mars'],
+  ['APT.', 'ROSÉ & Bruno Mars'], ['Lemon', '米津玄師'], ['KICK BACK', '米津玄師'], ['Cruel Summer', 'Taylor Swift'],
+  ['Flowers', 'Miley Cyrus'], ['Ditto', 'NewJeans'], ['Magnetic', 'ILLIT'], ['Supernova', 'aespa'],
+  ['夜に駆ける', 'YOASOBI'], ['ケセラセラ', 'Mrs. GREEN APPLE'], ['ライラック', 'Mrs. GREEN APPLE'],
+  ['BIRDS OF A FEATHER', 'Billie Eilish'], ['Good Luck, Babe!', 'Chappell Roan'], ['luther', 'Kendrick Lamar & SZA'],
+  ['Levitating', 'Dua Lipa'], ['As It Was', 'Harry Styles'], ['怪獣の花唄', 'Vaundy'], ['新時代', 'Ado'],
+  ['唱', 'Ado'], ['Anti-Hero', 'Taylor Swift'], ['Seven (feat. Latto)', 'Jung Kook'], ['Super Shy', 'NewJeans'],
+];
+
+export function demoPlays(now = Date.now(), seed = 7) {
+  let s = seed;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const out = [];
+  for (let d = 0; d < 760; d++) {
+    // each song's popularity drifts over time so ranks move week to week
+    DEMO.forEach(([title, artist], i) => {
+      const w = Math.max(0, Math.sin(d / (25 + i * 3) + i) + 0.6) * (1.6 - i / DEMO.length);
+      const n = Math.floor(w * rnd() * 2.2);
+      for (let k = 0; k < n; k++) {
+        out.push({ title, artist, ts: now - d * DAY - rnd() * DAY, ms: 150000 + rnd() * 90000, count: 1, src: 'demo' });
+      }
+    });
+  }
+  return out;
+}

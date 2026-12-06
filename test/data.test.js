@@ -1,0 +1,64 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { parseFile, buildChart, csvRows, demoPlays } from '../src/data.js';
+
+test('spotify extended: drops <30s and podcasts', () => {
+  const p = parseFile('a.json', JSON.stringify([
+    { ts: '2024-05-01T10:00:00Z', master_metadata_track_name: 'A', master_metadata_album_artist_name: 'X', ms_played: 200000 },
+    { ts: '2024-05-01T11:00:00Z', master_metadata_track_name: 'A', master_metadata_album_artist_name: 'X', ms_played: 5000 },
+    { ts: '2024-05-01T12:00:00Z', master_metadata_track_name: null, ms_played: 900000 },
+  ]));
+  assert.equal(p.length, 1);
+});
+
+test('youtube takeout: keeps music only, strips prefixes and Topic', () => {
+  const p = parseFile('watch-history.json', JSON.stringify([
+    { header: 'YouTube Music', title: 'Watched Idol', subtitles: [{ name: 'YOASOBI - Topic' }], time: '2024-05-01T10:00:00Z' },
+    { header: 'YouTube', title: 'Lemon を視聴しました', subtitles: [{ name: '米津玄師 - Topic' }], time: '2024-05-01T10:00:00Z' },
+    { header: 'YouTube', title: 'Watched cat video', subtitles: [{ name: 'cats' }], time: '2024-05-01T10:00:00Z' },
+  ]));
+  assert.deepEqual(p.map(x => [x.title, x.artist]), [['Idol', 'YOASOBI'], ['Lemon', '米津玄師']]);
+});
+
+test('apple daily tracks csv with quoted commas', () => {
+  const csv = 'Track Description,Date Played,Play Duration Milliseconds,Play Count\n"Taylor Swift - Anti-Hero, Remix",20240501,600000,3\n';
+  const p = parseFile('Apple Music - Play History Daily Tracks.csv', csv);
+  assert.deepEqual([p[0].title, p[0].artist, p[0].count], ['Anti-Hero, Remix', 'Taylor Swift', 3]);
+  assert.deepEqual(csvRows('a,"b""c"\r\n1,2'), [['a', 'b"c'], ['1', '2']]);
+});
+
+test('chart: ranks by plays, computes movement and NEW', () => {
+  const D = 86400000, end = Date.UTC(2024, 4, 30);
+  const mk = (title, daysAgo, n) => Array.from({ length: n }, () => ({ title, artist: 'X', ts: end - daysAgo * D, ms: 1000, count: 1 }));
+  const plays = [...mk('A', 1, 5), ...mk('B', 2, 3), ...mk('C', 3, 1), ...mk('B', 9, 9), ...mk('A', 10, 2)];
+  const c = buildChart(plays, 'week');
+  assert.deepEqual(c.entries.map(e => [e.title, e.rank, e.move]), [['A', 1, 1], ['B', 2, -1], ['C', 3, 'new']]);
+  assert.equal(c.highlights.plays, 9);
+});
+
+test('demo produces full charts for every period', () => {
+  const plays = demoPlays(Date.UTC(2026, 0, 1));
+  for (const p of ['week', 'month', 'year']) assert.ok(buildChart(plays, p).entries.length >= 10, p);
+});
+
+test('cross-service: same song from Spotify, Apple and a YouTube MV merges into one entry', () => {
+  const t = Date.UTC(2024, 4, 1);
+  const plays = [
+    { title: 'アイドル', artist: 'YOASOBI', ts: t, ms: 1, count: 2, src: 'spotify' },
+    { title: 'アイドル', artist: 'YOASOBI', ts: t, ms: 1, count: 3, src: 'apple' },
+    { title: 'YOASOBI「アイドル」 Official Music Video', artist: 'Ayase / YOASOBI', ts: t, ms: 1, count: 1, src: 'youtube' },
+    { title: 'Die With A Smile (feat. X)', artist: 'Lady Gaga, Bruno Mars', ts: t, ms: 1, count: 1, src: 'spotify' },
+    { title: 'Die With A Smile', artist: 'Lady Gaga & Bruno Mars', ts: t, ms: 1, count: 1, src: 'apple' },
+  ];
+  const [a, b] = buildChart(plays, 'week').entries;
+  assert.deepEqual([a.title, a.plays, a.by], ['アイドル', 6, { spotify: 2, apple: 3, youtube: 1 }]);
+  assert.deepEqual([b.plays, b.by], [2, { spotify: 1, apple: 1 }]);
+});
+
+test('300k plays: no stack overflow, under 2s', () => {
+  const now = Date.UTC(2025, 0, 1);
+  const plays = Array.from({ length: 300000 }, (_, i) => ({ title: 'S' + (i % 3000), artist: 'A', ts: now - i * 60000, ms: 1, count: 1, src: 'spotify' }));
+  const t0 = performance.now();
+  for (const p of ['week', 'month', 'year']) buildChart(plays, p);
+  assert.ok(performance.now() - t0 < 2000);
+});

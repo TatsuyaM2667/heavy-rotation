@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Heavy Rotation</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%231D2BD8'/><text x='16' y='22' font-family='Arial' font-weight='900' font-size='15' fill='white' text-anchor='middle'>HR</text></svg>">
+</head>
+<body>
+  <canvas id="stage" aria-hidden="true"></canvas>
+
+  <main id="home" class="home">
+    <div class="bug" aria-hidden="true">HR</div>
+
+    <h1 class="wordmark">Heavy<br>Rotation</h1>
+    <p class="lead">Spotify、Apple Music、YouTube Music の再生記録をまとめて、あなたが一番聴いた曲を音楽番組のように発表します。</p>
+
+    <fieldset class="periods">
+      <legend>チャートの期間</legend>
+      <label><input type="radio" name="period" value="week" checked>週間</label>
+      <label><input type="radio" name="period" value="month">月間</label>
+      <label><input type="radio" name="period" value="year">年間</label>
+    </fieldset>
+
+    <section class="sources" aria-labelledby="src-h">
+      <h2 id="src-h">再生記録</h2>
+      <ul>
+        <li data-src="spotify">
+          <span class="swatch"></span><strong>Spotify</strong><output>なし</output>
+          <small>プライバシー設定から「拡張ストリーミング履歴」を請求 → Streaming_History_Audio_*.json</small>
+        </li>
+        <li data-src="apple">
+          <span class="swatch"></span><strong>Apple Music</strong><output>なし</output>
+          <small>privacy.apple.com でデータを請求 → Apple Music - Play History Daily Tracks.csv</small>
+        </li>
+        <li data-src="youtube">
+          <span class="swatch"></span><strong>YouTube Music</strong><output>なし</output>
+          <small>Google Takeout で形式を JSON にして書き出し → watch-history.json</small>
+        </li>
+      </ul>
+      <label class="add" id="drop">
+        <input type="file" id="files" multiple accept=".json,.csv">
+        <span>ファイルを追加</span><small>複数まとめて選べます。この画面にドロップしても読み込めます。</small>
+      </label>
+      <details class="live">
+        <summary>Spotify にログインして直近の再生も足す</summary>
+        <form id="spForm">
+          <label for="spId">Client ID（developer.spotify.com で作成したアプリのもの）</label>
+          <div><input id="spId" autocomplete="off" spellcheck="false"><button type="submit">ログイン</button></div>
+        </form>
+      </details>
+      <p class="status" id="status" role="status"></p>
+    </section>
+
+    <div class="actions">
+      <button class="go" id="start">放送を始める</button>
+      <button class="text" id="demo">サンプルの記録で見る</button>
+      <button class="text quiet" id="clear" hidden>読み込んだ記録を消す</button>
+    </div>
+  </main>
+
+  <div id="show"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
