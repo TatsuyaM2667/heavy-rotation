@@ -128,6 +128,16 @@ function ident(p) {
 }
 const SRC = { 'spotify-api': 'spotify', demo: 'spotify' };
 
+// Adds plays that aren't already known. The same listen often arrives twice (Spotify export + Spotify login,
+// or Spotify + its Last.fm scrobble) with timestamps a song-length apart (end time vs start time),
+// so "same song within 6 minutes" counts as one listen. Repeats inside one batch are kept.
+export function mergePlays(have, add, tol = 6 * 60000) {
+  const idx = new Map();
+  for (const p of have) { const t = ident(p).t; (idx.get(t) || idx.set(t, []).get(t)).push(p.ts); }
+  const fresh = add.filter(p => !(idx.get(ident(p).t) || []).some(ts => Math.abs(ts - p.ts) < tol));
+  return have.concat(fresh);
+}
+
 // Same song = same normalized title and at least one shared artist.
 function rank(plays) {
   const byTitle = new Map(), all = [];
@@ -150,11 +160,14 @@ function rank(plays) {
   return { entries: all, find };
 }
 
-// Rolling window ending at the newest play (old exports still show something), compared with the window before it.
-export function buildChart(plays, period, size = 20) {
+// Rolling window ending now, compared with the window before it. If the newest play is older than the window
+// (only an old export loaded), end at that play instead and flag the chart as stale.
+export function buildChart(plays, period, size = 20, now = Date.now()) {
   if (!plays.length) return null;
   const days = PERIODS[period];
-  const end = plays.reduce((m, p) => Math.max(m, p.ts), 0) + 1; // spread would overflow the stack on 100k+ plays
+  const newest = plays.reduce((m, p) => Math.max(m, p.ts), 0); // spread would overflow the stack on 100k+ plays
+  const stale = newest < now - days * DAY;
+  const end = stale ? newest + 1 : now;
   const start = end - days * DAY, prevStart = start - days * DAY;
   const cur = plays.filter(p => p.ts >= start && p.ts < end);
   const prev = rank(plays.filter(p => p.ts >= prevStart && p.ts < start));
@@ -163,7 +176,7 @@ export function buildChart(plays, period, size = 20) {
     const last = prev.find(e.t, e.arts)?.rank ?? null;
     return { ...e, key: e.t + '\u0000' + e.arts[0], last, move: last == null ? 'new' : last - e.rank };
   });
-  return { period, start, end, entries, highlights: highlights(cur, ranked.entries.length) };
+  return { period, start, end, stale, entries, highlights: highlights(cur, ranked.entries.length) };
 }
 
 function highlights(plays, tracks) {

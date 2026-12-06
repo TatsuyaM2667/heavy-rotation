@@ -1,41 +1,54 @@
-// Network sources: Spotify Web API (PKCE, no backend) and iTunes Search for artwork + 30s previews.
+// Network sources: Spotify Web API (PKCE, no backend), Last.fm scrobbles, iTunes Search for artwork + previews.
+// Keys come from .env once (see .env.example) so the page itself only shows login buttons.
+
+export const SPOTIFY_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID || '';
+export const LASTFM_KEY = import.meta.env.VITE_LASTFM_API_KEY || '';
 
 const REDIRECT = location.origin + location.pathname;
 const SCOPES = 'user-read-recently-played user-top-read';
+const AVG_MS = 210000;
 
 const b64url = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
-export async function spotifyLogin(clientId) {
+export async function spotifyLogin() {
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(64)));
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   sessionStorage.setItem('sp_verifier', verifier);
-  localStorage.setItem('sp_client', clientId);
   location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({
-    response_type: 'code', client_id: clientId, scope: SCOPES, redirect_uri: REDIRECT,
+    response_type: 'code', client_id: SPOTIFY_ID, scope: SCOPES, redirect_uri: REDIRECT,
     code_challenge_method: 'S256', code_challenge: challenge,
   });
 }
 
-// Call on load: finishes the OAuth redirect if there is one. Returns an access token or null.
+export const spotifyLogout = () => { localStorage.removeItem('sp_auth'); localStorage.removeItem('sp_after'); };
+
+async function tokenRequest(body) {
+  const r = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: SPOTIFY_ID, ...body }),
+  });
+  const j = await r.json();
+  if (!r.ok) {
+    if (j.error === 'invalid_grant') spotifyLogout(); // revoked or expired: user has to log in again
+    throw new Error('Spotify にログインできませんでした（' + (j.error_description || j.error) + '）');
+  }
+  const old = JSON.parse(localStorage.getItem('sp_auth') || '{}');
+  // refresh token persisted so the login survives reloads; personal local app, so localStorage is acceptable
+  localStorage.setItem('sp_auth', JSON.stringify({ t: j.access_token, exp: Date.now() + (j.expires_in - 60) * 1000, refresh: j.refresh_token || old.refresh }));
+  return j.access_token;
+}
+
+// Finishes the OAuth redirect if there is one, refreshes when expired. Returns an access token or null.
 export async function spotifyToken() {
   const code = new URLSearchParams(location.search).get('code');
   if (code) {
     history.replaceState(null, '', REDIRECT);
-    const r = await fetch('https://accounts.spotify.com/api/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: localStorage.getItem('sp_client'), grant_type: 'authorization_code', code,
-        redirect_uri: REDIRECT, code_verifier: sessionStorage.getItem('sp_verifier'),
-      }),
-    });
-    const j = await r.json();
-    if (!r.ok) throw new Error('Spotify認証失敗: ' + (j.error_description || j.error));
-    // shortcut: token kept 1h in sessionStorage without refresh; reconnect after expiry
-    sessionStorage.setItem('sp_token', JSON.stringify({ t: j.access_token, exp: Date.now() + j.expires_in * 1000 }));
+    return tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, code_verifier: sessionStorage.getItem('sp_verifier') });
   }
-  const s = JSON.parse(sessionStorage.getItem('sp_token') || 'null');
-  return s && s.exp > Date.now() ? s.t : null;
+  const a = JSON.parse(localStorage.getItem('sp_auth') || 'null');
+  if (!a) return null;
+  if (a.exp > Date.now()) return a.t;
+  return a.refresh ? tokenRequest({ grant_type: 'refresh_token', refresh_token: a.refresh }) : null;
 }
 
 const toPlay = (t, ts) => ({
@@ -43,22 +56,55 @@ const toPlay = (t, ts) => ({
   src: 'spotify-api', art: t.album.images[0]?.url,
 });
 
-// Recently played (real plays, last 50) + top tracks per term (Spotify's own ranking, no play counts).
-export async function spotifyFetch(token) {
-  const get = async p => {
-    const r = await fetch('https://api.spotify.com/v1' + p, { headers: { Authorization: 'Bearer ' + token } });
-    if (!r.ok) throw new Error(`Spotify API ${r.status}`);
-    return r.json();
+async function spGet(token, path) {
+  const r = await fetch('https://api.spotify.com/v1' + path, { headers: { Authorization: 'Bearer ' + token } });
+  if (!r.ok) throw new Error(`Spotify から取得できませんでした（${r.status}）`);
+  return r.json();
+}
+
+// Spotify only remembers the last 50 plays, so we pull everything after the last sync each time.
+// gap = true when 50 came back, i.e. there may have been more than Spotify still remembers.
+export async function spotifyRecent(token) {
+  const after = +localStorage.getItem('sp_after') || 0;
+  const j = await spGet(token, `/me/player/recently-played?limit=50${after ? '&after=' + after : ''}`);
+  const plays = j.items.map(i => toPlay(i.track, Date.parse(i.played_at)));
+  const newest = plays.reduce((m, p) => Math.max(m, p.ts), after);
+  localStorage.setItem('sp_after', newest);
+  return { plays, gap: after > 0 && plays.length === 50 };
+}
+
+export async function spotifyTop(token) {
+  const top = async range => (await spGet(token, `/me/top/tracks?limit=50&time_range=${range}`)).items
+    .map((t, i) => ({ ...toPlay(t, 0), rank: i + 1, plays: null, move: null, key: t.id }));
+  const [short, long] = await Promise.all([top('short_term'), top('long_term')]);
+  return { week: short, month: short, year: long };
+}
+
+// Last.fm: full scrobble history (all services that scrobble: Spotify, Apple Music, YouTube Music…),
+// incrementally from the last synced timestamp.
+export async function lastfmFetch(user, onProgress) {
+  const from = +localStorage.getItem('fm_from') || 0;
+  const page = async n => {
+    const r = await fetch('https://ws.audioscrobbler.com/2.0/?' + new URLSearchParams({
+      method: 'user.getrecenttracks', user, api_key: LASTFM_KEY, format: 'json', limit: 200, page: n, ...(from && { from: from + 1 }),
+    }));
+    const j = await r.json();
+    if (j.error) throw new Error(j.error === 6 ? `Last.fm に「${user}」というユーザーが見つかりません` : `Last.fm から取得できませんでした（${j.message}）`);
+    return j.recenttracks;
   };
-  const [recent, short, medium, long] = await Promise.all([
-    get('/me/player/recently-played?limit=50'),
-    ...['short_term', 'medium_term', 'long_term'].map(t => get(`/me/top/tracks?limit=50&time_range=${t}`)),
-  ]);
-  const top = j => j.items.map((t, i) => ({ ...toPlay(t, 0), rank: i + 1, plays: null, move: null, key: t.id }));
-  return {
-    plays: recent.items.map(i => toPlay(i.track, Date.parse(i.played_at))),
-    top: { week: top(short), month: top(short), year: top(long), half: top(medium) },
-  };
+  const first = await page(1);
+  const pages = +first['@attr'].totalPages || 0;
+  const all = [first];
+  for (let n = 2; n <= pages; n += 4) { // Last.fm allows ~5 requests/s
+    all.push(...await Promise.all([n, n + 1, n + 2, n + 3].filter(x => x <= pages).map(page)));
+    onProgress?.(Math.min(n + 3, pages), pages);
+    await new Promise(r => setTimeout(r, 900));
+  }
+  const plays = all.flatMap(rt => [].concat(rt.track || []))
+    .filter(t => t.date && !t['@attr']?.nowplaying) // the "now playing" row has no timestamp yet
+    .map(t => ({ title: t.name, artist: t.artist['#text'], ts: +t.date.uts * 1000, ms: AVG_MS, count: 1, src: 'lastfm' }));
+  localStorage.setItem('fm_from', Math.floor(plays.reduce((m, p) => Math.max(m, p.ts), from * 1000) / 1000));
+  return plays;
 }
 
 const cache = JSON.parse(localStorage.getItem('itunes') || '{}');

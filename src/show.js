@@ -41,7 +41,7 @@ async function enrich(e) {
   e.color = (e.art && await artColor(e.art)) || hashColor(e.title);
 }
 
-const SOURCES = { spotify: 'Spotify', apple: 'Apple Music', youtube: 'YouTube' };
+const SOURCES = { spotify: 'Spotify', apple: 'Apple Music', youtube: 'YouTube', lastfm: 'Last.fm' };
 const srcBar = (by, cls = '') => {
   const parts = Object.entries(by || {}).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
   return parts.length ? `<div class="srcbar ${cls}" role="img" aria-label="${parts.map(([k, v]) => `${SOURCES[k] || k} ${v}回`).join('、')}">${parts.map(([k, v]) => `<i class="s-${k}" style="flex:${v}"></i>`).join('')}</div>` : '';
@@ -99,7 +99,7 @@ export async function runShow({ chart, stage, root, onExit }) {
       <div class="intro">
         <p class="intro-when">${range}</p>
         <h1 class="intro-title">Heavy<br>Rotation</h1>
-        <p class="intro-sub">${P.name}チャート、${n}位から発表します</p>
+        <p class="intro-sub">${chart.stale ? `記録が${fmt.format(chart.end - 1)}までしかないため、その日までの${P.name}チャートです。` : `${P.name}チャート、${n}位から発表します`}</p>
       </div>
       <div class="slot">${entries.map(entryHtml).join('')}</div>
       <ol class="ladder">${entries.map(e => `<li style="--accent:${e.color}"><b>${e.rank}</b><span>${esc(e.title)}</span></li>`).join('')}</ol>

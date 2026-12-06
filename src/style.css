@@ -8,6 +8,7 @@
   --spotify: #1ed760;
   --apple: #fa57c1;
   --youtube: #ff3b30;
+  --lastfm: #c8c8d8;
   --type: 'Archivo Variable', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic', sans-serif;
   --narrow: 'wdth' 62, 'wght' 900;
   --wide: 'wdth' 125, 'wght' 900;
@@ -38,7 +39,7 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 .periods label:has(:focus-visible) { outline: 3px solid var(--signal); outline-offset: 4px; }
 .periods input { position: absolute; opacity: 0; pointer-events: none; }
 
-.sources { grid-column: 2; grid-row: 1 / 5; align-self: center; background: rgba(10, 17, 112, 0.88); padding: 32px; display: grid; gap: 20px; }
+.sources { grid-column: 2; grid-row: 1 / 5; align-self: start; background: rgba(10, 17, 112, 0.88); padding: 32px; display: grid; gap: 20px; }
 .sources h2 { font-size: 21px; font-weight: 800; }
 .sources ul { list-style: none; padding: 0; display: grid; gap: 18px; }
 .sources li { display: grid; grid-template-columns: 12px 1fr auto; column-gap: 12px; align-items: baseline; }
@@ -47,22 +48,30 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 [data-src="spotify"] { --c: var(--spotify); }
 [data-src="apple"] { --c: var(--apple); }
 [data-src="youtube"] { --c: var(--youtube); }
+[data-src="lastfm"] { --c: var(--lastfm); }
 .sources strong { font-size: 18px; }
 .sources output { font-variant-numeric: tabular-nums; font-weight: 700; color: rgba(255, 255, 255, 0.55); }
 .sources li.on output { color: #fff; }
-.sources small { grid-column: 2 / 4; font-size: 13px; line-height: 1.6; color: rgba(255, 255, 255, 0.65); }
+.sources li small { grid-column: 2 / 4; font-size: 13px; line-height: 1.6; color: rgba(255, 255, 255, 0.65); }
 .add { display: grid; gap: 4px; cursor: pointer; }
 .add span { justify-self: start; background: #fff; color: var(--deep); font-weight: 800; padding: 10px 18px; }
 .add:hover span { background: var(--signal); }
 .add:focus-within span { outline: 3px solid var(--signal); outline-offset: 3px; }
 .add input { position: absolute; opacity: 0; pointer-events: none; }
 .add small { font-size: 13px; color: rgba(255, 255, 255, 0.65); }
-.live summary { font-size: 14px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.live form { margin-top: 12px; display: grid; gap: 6px; font-size: 13px; color: rgba(255, 255, 255, 0.75); }
-.live form div { display: flex; gap: 8px; }
-.live input { flex: 1; min-width: 0; background: rgba(255, 255, 255, 0.1); border: 2px solid transparent; color: #fff; font: inherit; font-size: 14px; padding: 8px 10px; }
-.live input:focus { border-color: var(--spotify); outline: none; }
-.live button { background: var(--spotify); color: #000; font-weight: 800; padding: 8px 16px; }
+.login { display: grid; gap: 12px; justify-items: start; margin-bottom: 8px; }
+.login .sp { background: var(--spotify); color: #000; font-weight: 800; padding: 10px 20px; }
+.login .sp:disabled { opacity: 0.4; cursor: not-allowed; }
+.login form { display: grid; gap: 6px; font-size: 13px; color: rgba(255, 255, 255, 0.75); justify-self: stretch; }
+.login form div { display: flex; gap: 8px; }
+.login input { flex: 1; min-width: 0; background: rgba(255, 255, 255, 0.1); border: 2px solid transparent; color: #fff; font: inherit; font-size: 14px; padding: 8px 10px; }
+.login input:focus { border-color: var(--lastfm); outline: none; }
+.login form button { background: #fff; color: var(--deep); font-weight: 800; padding: 8px 16px; }
+.login p { font-size: 14px; }
+.login small { font-size: 13px; line-height: 1.6; color: rgba(255, 255, 255, 0.65); }
+.sync { color: var(--spotify); }
+.sync:empty { display: none; }
+[hidden] { display: none !important; }
 .status { font-size: 14px; color: var(--signal); white-space: pre-line; }
 .status:empty { display: none; }
 
@@ -107,7 +116,7 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 
 .srcbar { display: flex; gap: 2px; width: min(360px, 100%); height: 8px; }
 .srcbar i { display: block; height: 100%; }
-.s-spotify { --c: var(--spotify); } .s-apple { --c: var(--apple); } .s-youtube { --c: var(--youtube); }
+.s-spotify { --c: var(--spotify); } .s-apple { --c: var(--apple); } .s-youtube { --c: var(--youtube); } .s-lastfm { --c: var(--lastfm); }
 .srcbar i { background: var(--c); }
 .legend { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; color: rgba(255, 255, 255, 0.85); }
 .legend li::before { content: ''; display: inline-block; width: 10px; height: 10px; background: var(--c); margin-right: 6px; }

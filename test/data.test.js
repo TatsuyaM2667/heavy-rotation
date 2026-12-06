@@ -62,3 +62,23 @@ test('300k plays: no stack overflow, under 2s', () => {
   for (const p of ['week', 'month', 'year']) buildChart(plays, p);
   assert.ok(performance.now() - t0 < 2000);
 });
+
+test('mergePlays: same listen from two sources counts once, real repeats stay', async () => {
+  const { mergePlays } = await import('../src/data.js');
+  const t = Date.UTC(2026, 0, 1);
+  const exportPlays = [{ title: 'Lemon', artist: '米津玄師', ts: t + 240000, ms: 1, count: 1, src: 'spotify' }]; // end time
+  const scrobbles = [
+    { title: 'Lemon', artist: '米津玄師', ts: t, ms: 1, count: 1, src: 'lastfm' },            // same listen, start time
+    { title: 'Lemon', artist: '米津玄師', ts: t + 3600000, ms: 1, count: 1, src: 'lastfm' },  // played again an hour later
+  ];
+  assert.equal(mergePlays(exportPlays, scrobbles).length, 2);
+  assert.equal(mergePlays(mergePlays(exportPlays, scrobbles), scrobbles).length, 2); // re-sync adds nothing
+});
+
+test('chart window ends now when data is current, falls back and flags stale otherwise', () => {
+  const now = Date.UTC(2026, 11, 6), D = 86400000;
+  const fresh = buildChart([{ title: 'A', artist: 'X', ts: now - D, ms: 1, count: 1 }], 'week', 20, now);
+  assert.equal(fresh.end, now); assert.equal(fresh.stale, false);
+  const old = buildChart([{ title: 'A', artist: 'X', ts: now - 100 * D, ms: 1, count: 1 }], 'week', 20, now);
+  assert.equal(old.stale, true); assert.equal(old.entries.length, 1);
+});

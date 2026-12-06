@@ -22,12 +22,25 @@
       <label><input type="radio" name="period" value="year">年間</label>
     </fieldset>
 
-    <section class="sources" aria-labelledby="src-h">
+    <section class="sources" aria-labelledby="live-h">
+      <h2 id="live-h">ログインして集計</h2>
+      <div class="login">
+        <button class="sp" id="spLogin">Spotify でログイン</button>
+        <p id="spOn" hidden>Spotify にログイン中 <button class="text quiet" id="spOut">ログアウト</button></p>
+        <form id="fmForm">
+          <label for="fmUser">Last.fm のユーザー名</label>
+          <div><input id="fmUser" autocomplete="username" spellcheck="false"><button type="submit">つなぐ</button></div>
+        </form>
+        <p id="fmOn" hidden>Last.fm の <b id="fmName"></b> とつながっています <button class="text quiet" id="fmOut">つなぐのをやめる</button></p>
+        <small>Apple Music と YouTube Music は、再生を Last.fm に記録（scrobble）しておくと自動で集計されます。</small>
+        <p class="sync" id="syncState"></p>
+      </div>
+
       <h2 id="src-h">再生記録</h2>
       <ul>
         <li data-src="spotify">
           <span class="swatch"></span><strong>Spotify</strong><output>なし</output>
-          <small>プライバシー設定から「拡張ストリーミング履歴」を請求 → Streaming_History_Audio_*.json</small>
+          <small>過去の分はプライバシー設定から「拡張ストリーミング履歴」を請求 → Streaming_History_Audio_*.json</small>
         </li>
         <li data-src="apple">
           <span class="swatch"></span><strong>Apple Music</strong><output>なし</output>
@@ -37,18 +50,15 @@
           <span class="swatch"></span><strong>YouTube Music</strong><output>なし</output>
           <small>Google Takeout で形式を JSON にして書き出し → watch-history.json</small>
         </li>
+        <li data-src="lastfm">
+          <span class="swatch"></span><strong>Last.fm</strong><output>なし</output>
+          <small>つないだ Last.fm に記録された再生</small>
+        </li>
       </ul>
       <label class="add" id="drop">
         <input type="file" id="files" multiple accept=".json,.csv">
         <span>ファイルを追加</span><small>複数まとめて選べます。この画面にドロップしても読み込めます。</small>
       </label>
-      <details class="live">
-        <summary>Spotify にログインして直近の再生も足す</summary>
-        <form id="spForm">
-          <label for="spId">Client ID（developer.spotify.com で作成したアプリのもの）</label>
-          <div><input id="spId" autocomplete="off" spellcheck="false"><button type="submit">ログイン</button></div>
-        </form>
-      </details>
       <p class="status" id="status" role="status"></p>
     </section>
 
