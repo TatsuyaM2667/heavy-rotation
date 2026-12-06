@@ -272,14 +272,13 @@ function highlights(plays, tracks) {
 
 // Demo: plausible year of listening so the show runs without any import.
 const DEMO = [
-  ['Idol', 'YOASOBI'], ['Bling-Bang-Bang-Born', 'Creepy Nuts'], ['Subtitle', 'Official髭男dism'],
-  ['Blinding Lights', 'The Weeknd'], ['Espresso', 'Sabrina Carpenter'], ['Die With A Smile', 'Lady Gaga & Bruno Mars'],
-  ['APT.', 'ROSÉ & Bruno Mars'], ['Lemon', '米津玄師'], ['KICK BACK', '米津玄師'], ['Cruel Summer', 'Taylor Swift'],
-  ['Flowers', 'Miley Cyrus'], ['Ditto', 'NewJeans'], ['Magnetic', 'ILLIT'], ['Supernova', 'aespa'],
-  ['夜に駆ける', 'YOASOBI'], ['ケセラセラ', 'Mrs. GREEN APPLE'], ['ライラック', 'Mrs. GREEN APPLE'],
-  ['BIRDS OF A FEATHER', 'Billie Eilish'], ['Good Luck, Babe!', 'Chappell Roan'], ['luther', 'Kendrick Lamar & SZA'],
-  ['Levitating', 'Dua Lipa'], ['As It Was', 'Harry Styles'], ['怪獣の花唄', 'Vaundy'], ['新時代', 'Ado'],
-  ['唱', 'Ado'], ['Anti-Hero', 'Taylor Swift'], ['Seven (feat. Latto)', 'Jung Kook'], ['Super Shy', 'NewJeans'],
+  ['アスノヨゾラ哨戒班', 'Orangestar'], ['ただ君に晴れ', 'ヨルシカ'], ['ケセラセラ', 'Mrs. GREEN APPLE'], ['緑地化計画', '文藝天国'],
+  ['前前前世', 'RADWIMPS'], ['オリイト', 'tayori'], ['だから僕は音楽を辞めた', 'ヨルシカ'], ['快晴', 'Orangestar'],
+  ['ライラック', 'Mrs. GREEN APPLE'], ['宿命論とチューリップ', '文藝天国'], ['スパークル', 'RADWIMPS'], ['風のたより', 'tayori'],
+  ['春泥棒', 'ヨルシカ'], ['Henceforth', 'Orangestar'], ['青と夏', 'Mrs. GREEN APPLE'], ['シュノーケル', '文藝天国'],
+  ['なんでもないや', 'RADWIMPS'], ['ゴースト', 'tayori'], ['花に亡霊', 'ヨルシカ'], ['DAYBREAK FRONTLINE', 'Orangestar'],
+  ['ダンスホール', 'Mrs. GREEN APPLE'], ['エア・ブラスト', '文藝天国'], ['愛にできることはまだあるかい', 'RADWIMPS'], ['月の唄', 'tayori'],
+  ['言って。', 'ヨルシカ'], ['空奏列車', 'Orangestar'], ['点描の唄', 'Mrs. GREEN APPLE'], ['初恋', '文藝天国'],
 ];
 
 export function demoPlays(now = Date.now(), seed = 7) {

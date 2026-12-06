@@ -127,7 +127,9 @@ function sync(force = false, deep = false) {
     if (lb) {
       try {
         status.textContent = 'ListenBrainz から最新の再生を取り込んでいます';
-        plays = mergePlays(plays, await listenbrainzFetch(lb, n => { status.textContent = `ListenBrainz から取り込んでいます（${n.toLocaleString()} 回分）`; }, overlap));
+        const got = await listenbrainzFetch(lb, n => { status.textContent = `ListenBrainz から取り込んでいます（${n.toLocaleString()} 回分）`; }, overlap);
+        plays = mergePlays(plays, got);
+        notes.push(got.partial);
       } catch (e) { notes.push(e.message); }
     }
     lastSync = Date.now();

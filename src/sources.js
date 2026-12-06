@@ -92,13 +92,35 @@ const LB_SRC = { 'spotify.com': 'spotify', 'music.apple.com': 'apple', 'youtube.
 // Last.fm import runs hours behind), so a cursor at "newest listen seen" would skip them forever. Each sync
 // re-reads `overlapDays` before the cursor; mergePlays drops the ones already counted.
 const DAY_S = 86400;
+const sleep = ms => new Promise(res => setTimeout(res, ms));
+// ListenBrainz answers a page in 3–15s and its gateway errors / rate-limit replies carry no CORS header,
+// so the browser only sees "Failed to fetch": retry those with backoff, and pace by its rate-limit headers.
+async function lbPage(url) {
+  for (let wait = 2000; ; wait *= 2) {
+    try {
+      const r = await fetch(url, { cache: 'no-store' });
+      if (r.status === 429 || r.status >= 500) throw new Error(`ListenBrainz から取得できませんでした（${r.status}）`);
+      if (r.headers.get('X-RateLimit-Remaining') === '0') await sleep((+r.headers.get('X-RateLimit-Reset-In') + 1) * 1000);
+      return r;
+    } catch (e) {
+      if (wait > 32000) throw e;
+      await sleep(wait);
+    }
+  }
+}
+
 export async function listenbrainzFetch(user, onProgress, overlapDays = 3) {
   const seen = +localStorage.getItem('lb_from') || 0, plays = [];
   const from = seen && seen - overlapDays * DAY_S;
   for (let max = Math.floor(Date.now() / 1000) + 1; ;) {
-    const r = await fetch(`https://api.listenbrainz.org/1/user/${encodeURIComponent(user)}/listens?count=1000&max_ts=${max}`, { cache: 'no-store' });
+    let r;
+    try { r = await lbPage(`https://api.listenbrainz.org/1/user/${encodeURIComponent(user)}/listens?count=1000&max_ts=${max}`); }
+    catch {
+      // keep what arrived (merging is duplicate-safe) but leave the cursor alone, so the next sync re-reads the rest
+      plays.partial = 'ListenBrainz が混み合っていて途中までしか取り込めませんでした。続きは次の更新で取り込みます。';
+      return plays;
+    }
     if (r.status === 404) throw new Error(`ListenBrainz に「${user}」というユーザーが見つかりません`);
-    if (r.status === 429) { await new Promise(res => setTimeout(res, 2000)); continue; }
     if (!r.ok) throw new Error(`ListenBrainz から取得できませんでした（${r.status}）`);
     const got = (await r.json()).payload.listens.filter(l => l.listened_at > from);
     for (const { listened_at, track_metadata: t } of got) {
