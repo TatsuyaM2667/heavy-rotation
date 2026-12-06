@@ -58,7 +58,8 @@ function refresh(msg = status.textContent) {
   document.querySelector('li[data-src=lastfm]').hidden = !LASTFM_KEY && !by.lastfm;
   const lb = localStorage.getItem('lb_user');
   $('lbForm').hidden = !!lb; $('lbOn').hidden = !lb; $('lbName').textContent = lb || '';
-  $('syncState').textContent = lastSync && linked() ? `${time.format(lastSync)} に最新の再生を取り込みました。開いている間は5分ごとに更新します。` : '';
+  $('syncState').textContent = lastSync && linked() ? `${time.format(lastSync)} に更新しました（新しい再生 ${lastAdded.toLocaleString()} 回）。開いている間は5分ごとに更新します。` : '';
+  $('syncNow').hidden = !linked();
   status.textContent = msg;
   $('clear').hidden = !plays.length;
 }
@@ -76,11 +77,13 @@ function pullList(key, label, list, notes) {
 }
 
 // Pull whatever was played since the last sync from every logged-in source.
-let syncing = null, lastSync = 0;
-function sync(force = false) {
+let syncing = null, lastSync = 0, lastAdded = 0;
+// deep: the manual "update everything" button re-reads 30 days instead of 3 to catch very late scrobbles.
+function sync(force = false, deep = false) {
   if (syncing) return syncing;
   if (!linked() && !location.search.includes('code=')) return Promise.resolve();
   if (!force && Date.now() - lastSync < 60000) return Promise.resolve();
+  const overlap = deep ? 30 : 3, before = plays.length;
   syncing = (async () => {
     const notes = [];
     try {
@@ -105,17 +108,18 @@ function sync(force = false) {
     if (fm && LASTFM_KEY) {
       try {
         status.textContent = 'Last.fm から最新の再生を取り込んでいます';
-        plays = mergePlays(plays, await lastfmFetch(fm, (n, t) => { status.textContent = `Last.fm から取り込んでいます（${n} / ${t} ページ）`; }));
+        plays = mergePlays(plays, await lastfmFetch(fm, (n, t) => { status.textContent = `Last.fm から取り込んでいます（${n} / ${t} ページ）`; }, overlap));
       } catch (e) { notes.push(e.message); }
     }
     const lb = localStorage.getItem('lb_user');
     if (lb) {
       try {
         status.textContent = 'ListenBrainz から最新の再生を取り込んでいます';
-        plays = mergePlays(plays, await listenbrainzFetch(lb, n => { status.textContent = `ListenBrainz から取り込んでいます（${n.toLocaleString()} 回分）`; }));
+        plays = mergePlays(plays, await listenbrainzFetch(lb, n => { status.textContent = `ListenBrainz から取り込んでいます（${n.toLocaleString()} 回分）`; }, overlap));
       } catch (e) { notes.push(e.message); }
     }
     lastSync = Date.now();
+    lastAdded = plays.length - before;
     notes.push(await save());
     refresh(notes.filter(Boolean).join('\n'));
   })().finally(() => { syncing = null; });
@@ -195,6 +199,13 @@ $('lbForm').onsubmit = e => {
   sync(true);
 };
 $('lbOut').onclick = () => { localStorage.removeItem('lb_user'); localStorage.removeItem('lb_from'); refresh(''); };
+$('syncNow').onclick = async e => {
+  const b = e.currentTarget;
+  b.disabled = true; b.textContent = '更新しています';
+  await syncing; // let a running background sync finish, then do the full one
+  await sync(true, true);
+  b.disabled = false; b.textContent = '今すぐ全部更新';
+};
 $('clear').onclick = async () => {
   plays = [];
   ['sp_after', 'fm_from', 'lb_from', 'am_prev', 'yt_prev'].forEach(k => localStorage.removeItem(k)); // next sync refetches from scratch

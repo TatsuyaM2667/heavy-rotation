@@ -88,10 +88,15 @@ export async function spotifyTop(token) {
 // ListenBrainz: free, no API key, CORS open. Pages backwards from now (max_ts) until reaching the last sync.
 // Each listen says which app played it (music_service), so plays keep their real source, unlike Last.fm.
 const LB_SRC = { 'spotify.com': 'spotify', 'music.apple.com': 'apple', 'youtube.com': 'youtube', 'music.youtube.com': 'youtube' };
-export async function listenbrainzFetch(user, onProgress) {
-  const from = +localStorage.getItem('lb_from') || 0, plays = [];
+// Scrobblers deliver late with the original timestamps (FastScrobbler's recovered plays, ListenBrainz's
+// Last.fm import runs hours behind), so a cursor at "newest listen seen" would skip them forever. Each sync
+// re-reads `overlapDays` before the cursor; mergePlays drops the ones already counted.
+const DAY_S = 86400;
+export async function listenbrainzFetch(user, onProgress, overlapDays = 3) {
+  const seen = +localStorage.getItem('lb_from') || 0, plays = [];
+  const from = seen && seen - overlapDays * DAY_S;
   for (let max = Math.floor(Date.now() / 1000) + 1; ;) {
-    const r = await fetch(`https://api.listenbrainz.org/1/user/${encodeURIComponent(user)}/listens?count=1000&max_ts=${max}`);
+    const r = await fetch(`https://api.listenbrainz.org/1/user/${encodeURIComponent(user)}/listens?count=1000&max_ts=${max}`, { cache: 'no-store' });
     if (r.status === 404) throw new Error(`ListenBrainz に「${user}」というユーザーが見つかりません`);
     if (r.status === 429) { await new Promise(res => setTimeout(res, 2000)); continue; }
     if (!r.ok) throw new Error(`ListenBrainz から取得できませんでした（${r.status}）`);
@@ -104,16 +109,17 @@ export async function listenbrainzFetch(user, onProgress) {
     if (got.length < 1000) break;
     max = got[got.length - 1].listened_at;
   }
-  localStorage.setItem('lb_from', Math.floor(plays.reduce((m, p) => Math.max(m, p.ts), from * 1000) / 1000));
+  localStorage.setItem('lb_from', Math.floor(plays.reduce((m, p) => Math.max(m, p.ts), seen * 1000) / 1000));
   return plays;
 }
 
-export async function lastfmFetch(user, onProgress) {
-  const from = +localStorage.getItem('fm_from') || 0;
+export async function lastfmFetch(user, onProgress, overlapDays = 3) {
+  const seen = +localStorage.getItem('fm_from') || 0;
+  const from = seen && seen - overlapDays * DAY_S; // see listenbrainzFetch
   const page = async n => {
     const r = await fetch('https://ws.audioscrobbler.com/2.0/?' + new URLSearchParams({
       method: 'user.getrecenttracks', user, api_key: LASTFM_KEY, format: 'json', limit: 200, page: n, ...(from && { from: from + 1 }),
-    }));
+    }), { cache: 'no-store' });
     const j = await r.json();
     if (j.error) throw new Error(j.error === 6 ? `Last.fm に「${user}」というユーザーが見つかりません` : `Last.fm から取得できませんでした（${j.message}）`);
     return j.recenttracks;
@@ -129,7 +135,7 @@ export async function lastfmFetch(user, onProgress) {
   const plays = all.flatMap(rt => [].concat(rt.track || []))
     .filter(t => t.date && !t['@attr']?.nowplaying) // the "now playing" row has no timestamp yet
     .map(t => ({ title: t.name, artist: t.artist['#text'], ts: +t.date.uts * 1000, ms: AVG_MS, count: 1, src: 'lastfm' }));
-  localStorage.setItem('fm_from', Math.floor(plays.reduce((m, p) => Math.max(m, p.ts), from * 1000) / 1000));
+  localStorage.setItem('fm_from', Math.floor(plays.reduce((m, p) => Math.max(m, p.ts), seen * 1000) / 1000));
   return plays;
 }
 

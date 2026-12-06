@@ -14,7 +14,7 @@ export function createStage(canvas) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
 
   const scene = new THREE.Scene();
-  const STUDIO = new THREE.Color(0x0a1170); // deep studio blue; the song colour is mixed into it
+  const STUDIO = new THREE.Color(0x05060c); // dark studio; the song colour is mixed into it
   scene.background = STUDIO.clone();
   scene.fog = new THREE.FogExp2(STUDIO, 0.035);
   scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
@@ -22,7 +22,7 @@ export function createStage(canvas) {
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
   camera.position.set(0, 0, 10);
 
-  const accent = new THREE.Color(0x3d4bff); // shared by beams/particles/rings; tweened per song
+  const accent = new THREE.Color(0x2632b8); // shared by beams/particles/rings; tweened per song
   const accentU = { value: accent };
 
   // Stage beams: open cones with additive gradient, swaying like moving-head lights
@@ -132,7 +132,7 @@ export function createStage(canvas) {
     bloom.strength = state.bloom + lv * 0.55;
     beamMat.uniforms.intensity.value = state.beam + lv * 0.22;
     rings.forEach((r, i) => r.scale.setScalar(1 + lv * (0.06 + i * 0.03)));
-    scene.background.copy(STUDIO).lerp(accent, 0.12);
+    scene.background.copy(STUDIO).lerp(accent, 0.06);
     scene.fog.color.copy(scene.background);
     composer.render();
   });

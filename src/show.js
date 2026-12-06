@@ -360,7 +360,7 @@ export async function runShow({ chart, stage, root, onExit }) {
   }
 
   tl.addLabel('finale');
-  fx(() => { stage.burst(10); stage.setColor(entries[0]?.color || '#1D2BD8'); }, 'finale+=0.01');
+  fx(() => { stage.burst(10); stage.setColor(entries[0]?.color || '#2632B8'); }, 'finale+=0.01');
   tl.to('.controls, .viz', { autoAlpha: 0, duration: 0.4 }, 'finale')
     .set('.finale', { autoAlpha: 1 })
     .fromTo('.finale h2', { fontVariationSettings: "'wdth' 62, 'wght' 900" }, { fontVariationSettings: "'wdth' 125, 'wght' 900", duration: 1.2, ease: EASE })
