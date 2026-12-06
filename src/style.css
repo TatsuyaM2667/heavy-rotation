@@ -102,23 +102,45 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 .intro-title { font-variation-settings: var(--wide); font-size: clamp(72px, 14vw, 230px); line-height: 0.82; letter-spacing: -0.02em; text-shadow: 0.035em 0.035em 0 var(--deep); }
 .intro-sub { font-size: 21px; }
 
-.entry { position: absolute; inset: 0; visibility: hidden; display: grid; grid-template-columns: 1fr auto 1.25fr; align-items: center; gap: 4vw; padding: 0 6vw 0 15vw; transform-style: preserve-3d; }
-.rank { justify-self: end; font-variation-settings: var(--narrow); font-size: clamp(160px, 26vw, 400px); line-height: 0.78; letter-spacing: -0.02em; text-shadow: 0.03em 0.03em 0 var(--deep); }
-.art { position: relative; aspect-ratio: 1; width: min(30vw, 420px); overflow: hidden; border-radius: 3px; box-shadow: 0 30px 70px rgba(0, 0, 20, 0.55); }
+.entry { position: absolute; inset: 0; visibility: hidden; isolation: isolate; }
+
+/* 1) rank card */
+.card { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 2vh; background: rgba(5, 9, 60, 0.55); }
+.card-rank { display: flex; align-items: baseline; gap: 0.12em; }
+.card-rank b { font-variation-settings: var(--narrow); font-size: clamp(220px, 40vh, 520px); line-height: 0.8; letter-spacing: -0.02em; text-shadow: 0.03em 0.03em 0 var(--deep); }
+.card-rank span { font-size: clamp(48px, 9vh, 120px); font-weight: 900; }
+.entry.top .card-rank b { color: var(--signal); font-size: clamp(260px, 52vh, 680px); }
+.card-tease { display: grid; justify-items: center; gap: 6px; font-size: clamp(22px, 3.4vh, 34px); font-weight: 800; overflow: hidden; }
+.card-tease > span { display: block; }
+.card-tease b { font-variation-settings: var(--wide); font-size: 1.9em; font-variant-numeric: tabular-nums; color: var(--signal); }
+
+/* 2) big screen: the clip full-bleed (or the artist photo), a lower third with the song */
+.screen { position: absolute; inset: 0; visibility: hidden; }
+.screen .photo { position: absolute; inset: 0; overflow: hidden; opacity: 0.5; }
+.screen .photo img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; filter: grayscale(1) contrast(1.15); }
+.screen .photo::after { content: ''; position: absolute; inset: 0; background: var(--accent); mix-blend-mode: multiply; } /* duotone in the song's colour */
+.screen .yt { position: absolute; inset: 0; overflow: hidden; opacity: 0; transition: opacity 0.5s; pointer-events: none; background: #000; }
+/* cover the viewport at 16:9, with YouTube's title bar and bottom controls pushed outside the crop */
+.screen .yt iframe { position: absolute; left: 50%; top: 50%; width: max(100vw, 177.78vh); height: calc(max(56.25vw, 100vh) + 140px); transform: translate(-50%, -50%); border: 0; }
+.screen.playing .yt { opacity: 1; transition-delay: 0.6s; } /* YouTube flashes a pause icon as playback starts */
+.screen[data-kind]:not([data-kind="AUDIO"])::after { content: attr(data-kind); position: absolute; left: 36px; top: 32px; background: var(--signal); color: #000; font-weight: 900; font-size: 14px; padding: 3px 9px; letter-spacing: 0.04em; z-index: 1; }
+.art { position: absolute; right: 9vw; top: 44%; translate: 0 -50%; aspect-ratio: 1; width: min(32vw, 46vh); overflow: hidden; border-radius: 3px; box-shadow: 0 30px 70px rgba(0, 0, 20, 0.55); transition: opacity 0.6s 0.6s; }
+.screen.playing .art { opacity: 0; }
 .art img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .art-fallback { width: 100%; height: 100%; display: grid; place-items: center; font-size: 140px; font-weight: 900; background: var(--c); color: var(--deep); }
-.art.wide { aspect-ratio: 16 / 9; width: min(38vw, 640px); background: #000; }
-.art .yt { position: absolute; inset: 0; opacity: 0; transition: opacity 0.5s; pointer-events: none; }
-/* taller than the frame and centred, so YouTube's title bar and bottom controls fall outside the crop */
-.art .yt { overflow: hidden; }
-.art .yt iframe { width: 100%; height: calc(100% + 140px); margin-top: -70px; display: block; border: 0; }
-.art.playing .yt { opacity: 1; transition-delay: 0.6s; } /* YouTube flashes a pause icon as playback starts */
-.art.playing[data-kind]::after { content: attr(data-kind); position: absolute; left: 10px; top: 10px; background: var(--signal); color: #000; font-weight: 900; font-size: 12px; padding: 2px 7px; letter-spacing: 0.04em; }
 .art-shine { position: absolute; inset: 0; background: linear-gradient(105deg, transparent 40%, rgba(255, 255, 255, 0.35) 50%, transparent 60%); mix-blend-mode: overlay; }
+.lower { position: absolute; left: 5vw; right: 5vw; bottom: calc(80px + 4vh); display: flex; align-items: flex-end; gap: 0; }
+.badge { display: flex; align-items: baseline; gap: 0.05em; padding: 0.04em 0.16em 0; background: var(--signal); color: #000; overflow: hidden; }
+.badge b { font-variation-settings: var(--narrow); font-size: clamp(96px, 16vh, 190px); line-height: 0.86; }
+.badge span { font-size: clamp(26px, 4vh, 46px); font-weight: 900; }
+.entry.top .badge { background: #fff; }
+.lower .meta { padding: 16px 26px 18px; background: rgba(10, 17, 112, 0.78); box-shadow: inset 5px 0 0 var(--accent); max-width: min(64vw, 900px); }
+.viz { position: absolute; left: 0; bottom: 0; width: 100%; height: 80px; z-index: 4; pointer-events: none; opacity: 0.85; }
+.blackout { position: absolute; inset: 0; background: #000; visibility: hidden; opacity: 0; z-index: 2; pointer-events: none; }
 .meta { display: grid; gap: 12px; min-width: 0; justify-items: start; }
 .line { overflow: hidden; padding-bottom: 0.1em; justify-self: stretch; }
 .line > * { display: block; }
-.meta h2 { font-size: clamp(32px, 4.4vw, 67px); font-weight: 800; line-height: 1.08; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.meta h2 { font-size: clamp(32px, 4.4vw, 72px); font-weight: 800; line-height: 1.08; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .meta p { font-size: clamp(18px, 1.9vw, 28px); font-weight: 600; color: rgba(255, 255, 255, 0.85); }
 .count { font-size: 16px; }
 .count b { font-size: 38px; font-weight: 900; font-variant-numeric: tabular-nums; margin-right: 2px; }
@@ -138,17 +160,6 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 .legend li::before { content: ''; display: inline-block; width: 10px; height: 10px; background: var(--c); margin-right: 6px; }
 .legend b { color: #fff; margin-left: 2px; }
 
-.entry.top { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 1fr auto; padding: 12vh 8vw 16vh; gap: 2vw 4vw; }
-.entry.top .rank { grid-row: 1 / 3; align-self: center; font-size: clamp(220px, 34vw, 560px); }
-.entry.top .art { width: min(28vw, 42vh); align-self: end; }
-.entry.top .art.wide { width: min(48vw, 76vh); }
-.entry.top .meta { grid-column: 2; }
-.entry.top h2 { font-size: clamp(40px, 5.6vw, 89px); }
-
-.ladder { position: absolute; left: 24px; top: 50%; transform: translateY(-50%); list-style: none; padding: 0; display: grid; gap: 2px; font-size: 12px; z-index: 4; }
-.ladder li { visibility: hidden; opacity: 0; transform: translateX(-20px); display: flex; gap: 10px; width: 170px; padding: 3px 10px 3px 0; background: rgba(10, 17, 112, 0.85); box-shadow: inset 3px 0 0 var(--accent); }
-.ladder b { width: 28px; text-align: right; font-variation-settings: var(--narrow); font-size: 14px; color: var(--signal); }
-.ladder span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .interstitial { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 12px; visibility: hidden; z-index: 3; }
 .interstitial span { font-size: 28px; font-weight: 800; }
@@ -187,11 +198,6 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 .finale-actions .replay { background: var(--signal); color: #000; font-weight: 900; font-size: 18px; padding: 12px 24px; }
 .finale-actions .exit { text-decoration: underline; text-underline-offset: 4px; font-weight: 700; }
 
-.ticker { position: absolute; bottom: 0; left: 0; right: 0; height: 44px; overflow: hidden; z-index: 5; display: flex; align-items: center; background: var(--signal); color: #000; font-size: 15px; font-weight: 700; }
-.ticker-track { display: flex; gap: 44px; white-space: nowrap; animation: ticker 70s linear infinite; padding-left: 44px; }
-.ticker b { color: var(--studio); font-weight: 900; margin-right: 10px; }
-.ticker i { font-style: normal; font-weight: 500; margin-left: 10px; }
-@keyframes ticker { to { transform: translateX(-50%); } }
 
 .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 6; }
 .confetti { position: absolute; left: 50%; top: 45%; z-index: 6; pointer-events: none; }
@@ -200,7 +206,7 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 .confetti i:nth-child(4n+2) { background: var(--cue); }
 .confetti i:nth-child(4n+3) { background: var(--studio); }
 
-.controls { position: absolute; right: 24px; bottom: 60px; display: flex; gap: 4px; z-index: 7; }
+.controls { position: absolute; right: 24px; top: 96px; display: flex; gap: 4px; z-index: 7; }
 .controls button { background: rgba(10, 17, 112, 0.85); padding: 8px 16px; font-size: 14px; font-weight: 700; }
 .controls button:hover { background: #fff; color: var(--deep); }
 
@@ -209,11 +215,9 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
   .home { grid-template-columns: 1fr; grid-template-rows: none; padding: 24px; }
   .sources { grid-column: 1; grid-row: auto; padding: 22px; }
   .periods label { font-size: 24px; }
-  .entry, .entry.top { grid-template-columns: 1fr; grid-template-rows: auto; padding: 72px 24px 80px; gap: 16px; align-content: center; }
-  .rank, .entry.top .rank { justify-self: start; grid-row: auto; font-size: 120px; }
-  .entry.top .meta { grid-column: auto; }
-  .art, .entry.top .art { width: 58vw; align-self: start; }
-  .ladder { display: none; }
+  .lower { left: 16px; right: 16px; flex-direction: column; align-items: flex-start; bottom: 96px; }
+  .lower .meta { max-width: none; }
+  .art { right: 50%; translate: 50% -70%; width: 56vw; }
   .show .bug span { display: none; }
   .hl { padding: 0 24px; }
 }

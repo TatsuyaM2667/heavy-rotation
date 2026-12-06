@@ -36,19 +36,46 @@ function parseSpotifyAccount(rows) {
     }));
 }
 
-// Google Takeout "watch-history.json" (YouTube + YouTube Music)
+// Google Takeout "watch-history.json" (YouTube + YouTube Music). Rows that look like music are plays; every
+// other video is kept as `maybe` so settleYouTube() can still turn an MV watched on plain YouTube into a play.
 function parseYouTube(rows) {
   const out = [];
   for (const r of rows) {
-    const channel = r.subtitles?.[0]?.name || '';
-    const music = r.header === 'YouTube Music' || /( - Topic|VEVO|Official)$/i.test(channel)
-      || /official (music )?video|music video|lyric video|\bM\/?V\b/i.test(r.title || '');
-    if (!music || !r.title) continue; // skip non-music videos and removed videos
-    const title = r.title.replace(/^Watched /, '').replace(/ を視聴しました$/, '');
-    out.push({
-      title, artist: channel.replace(/ - Topic$/, '').replace(/VEVO$/i, ''),
+    if (!r.title || !r.subtitles) continue; // removed / private videos have no channel
+    const channel = r.subtitles[0]?.name || '';
+    const ytm = r.header === 'YouTube Music';
+    const music = ytm || /( - Topic|VEVO|Official)$/i.test(channel)
+      || /official (music )?video|music video|lyric video|\bM\/?V\b/i.test(r.title);
+    const p = {
+      title: r.title.replace(/^Watched /, '').replace(/ を視聴しました$/, ''),
+      artist: channel.replace(/ - Topic$/, '').replace(/VEVO$/i, ''),
       ts: Date.parse(r.time), ms: AVG_MS, count: 1, src: 'youtube',
-    });
+    };
+    const vid = r.titleUrl?.match(/[?&]v=([\w-]{11})/)?.[1];
+    if (vid) p.vid = vid;
+    if (ytm) p.ytm = true;
+    if (!music) { if (!vid) continue; p.maybe = true; }
+    out.push(p);
+  }
+  return out;
+}
+
+// YouTube plays → song plays. `meta` maps video ID → { title, artist, type } as YouTube Music files it.
+// ytToResolve picks the IDs worth looking up: everything that looks like music, plus other videos whose channel
+// is an artist you already listen to (an MV on the artist's own channel rarely says "MV" in its title).
+const SONG_TYPES = new Set(['MUSIC_VIDEO_TYPE_OMV', 'MUSIC_VIDEO_TYPE_ATV']);
+export function ytToResolve(add, have = []) {
+  const known = new Set();
+  for (const p of [...have, ...add]) if (!p.maybe) for (const a of artistsOf(p.artist)) known.add(a.toLowerCase());
+  return [...new Set(add.filter(p => p.vid && (!p.maybe || known.has(p.artist.toLowerCase()))).map(p => p.vid))];
+}
+export function settleYouTube(add, meta) {
+  const out = [];
+  for (const { maybe, ytm, ...p } of add) {
+    const m = p.vid && meta[p.vid];
+    if (m && SONG_TYPES.has(m.type)) out.push({ ...p, title: m.title, artist: m.artist }); // official MV / audio / live upload
+    else if (m) { if (ytm) out.push(p); } // not a music video: count it only if it was played in YouTube Music
+    else if (!maybe) out.push(p); // couldn't look it up: keep the old title-based guess
   }
   return out;
 }
@@ -162,20 +189,27 @@ function rank(plays) {
 
 // Picks what to play for a chart entry from YouTube search results, CDTV-style: the official MV first,
 // otherwise a live performance of the same song by the same artist. Covers/karaoke share the title but not
-// the artist, so both must match. Returns up to 5 in order (later ones are fallbacks if embedding is blocked).
-const LIVE = /live|ライブ|first take|tour|武道館|ドーム|fes/i;
-const NOT_MV = /practice|teaser|behind|making|reaction|lyric|歌詞|karaoke|カラオケ|cover|歌ってみた|instrumental|shorts/i;
+// the artist, so both must match. Returns up to 6 in order (later ones are fallbacks if embedding is blocked).
+export const LIVE = /live|ライブ|first take|tour|武道館|ドーム|fes/i;
+export const NOT_MV = /practice|teaser|behind|making|reaction|lyric|歌詞|karaoke|カラオケ|cover|歌ってみた|instrumental|shorts/i;
 export function pickVideos(song, results) {
   const t = normTitle(song.title, song.artist);
-  const arts = artistsOf(song.artist).map(x => x.toLowerCase().replace(/\s+/g, ''));
-  const byArtist = r => r.artists.some(a => arts.includes(a.normalize('NFKC').toLowerCase().replace(/\s+/g, '')));
-  const seen = new Set(), uniq = results.filter(r => r.id && !seen.has(r.id) && seen.add(r.id) && byArtist(r) && !NOT_MV.test(r.title));
+  const key = s => s.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+  const arts = artistsOf(song.artist).map(key).filter(a => a.length > 1);
+  // "정국 (Jung Kook)" credits "Jung Kook": containment either way
+  const byArtist = r => r.artists.some(a => (a = key(a)) && arts.some(x => a.includes(x) || x.includes(a)));
+  const seen = new Set(), uniq = results.filter(r => r.id && !seen.has(r.id) && seen.add(r.id) && !NOT_MV.test(r.title));
+  const own = uniq.filter(byArtist);
   // YouTube uploads are often titled "Artist 'Song' Official MV": also try the quoted part
   const quoted = s => s.match(/['"「『‘“](.+?)['"」』’”]/)?.[1];
   const same = s => normTitle(s, song.artist) === t || (quoted(s) != null && normTitle(quoted(s), song.artist) === t);
-  const mv = uniq.filter(r => r.type === 'MUSIC_VIDEO_TYPE_OMV' && !LIVE.test(r.title) && same(r.title));
-  const live = uniq.filter(r => LIVE.test(r.title) && normTitle(r.title.replace(LIVE, ''), song.artist).includes(t));
-  return [...mv.map(r => ({ ...r, kind: 'MV' })), ...live.map(r => ({ ...r, kind: 'LIVE' }))].slice(0, 5);
+  const mv = own.filter(r => r.type === 'MUSIC_VIDEO_TYPE_OMV' && !LIVE.test(r.title) && same(r.title));
+  const live = own.filter(r => LIVE.test(r.title) && normTitle(r.title.replace(LIVE, ''), song.artist).includes(t));
+  // official audio ("Topic" uploads) is the last resort: labels rarely block it, so the chorus still plays.
+  // Song search localises names (ブラインディング・ライツ / ザ・ウィークエンド) but the album run keeps the original,
+  // so accept a single whose album is the song, and the top hit even when the artist is spelled differently.
+  const audio = uniq.filter(r => r.type === 'MUSIC_VIDEO_TYPE_ATV' && (same(r.title) || r.artists.some(same)) && (byArtist(r) || r.pos === 0));
+  return [...mv.slice(0, 3).map(r => ({ ...r, kind: 'MV' })), ...live.slice(0, 2).map(r => ({ ...r, kind: 'LIVE' })), ...audio.slice(0, 1).map(r => ({ ...r, kind: 'AUDIO' }))].slice(0, 6);
 }
 
 // Apple Music and YouTube Music only expose a "recently played" list: newest first, no timestamps, and a song

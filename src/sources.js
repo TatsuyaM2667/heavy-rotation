@@ -185,19 +185,48 @@ export async function ytRecent() {
   return (await yt('history')).map(x => ({ ...x, ms: x.ms || AVG_MS, count: 1, src: 'youtube' }));
 }
 
-// MV / live video for a chart entry, searched on YouTube through the local helper (no login or key needed).
-const vcache = JSON.parse(localStorage.getItem('yv') || '{}');
+// MV / live clip / official audio for a chart entry, each with its chorus window, via functions/yt/ (no key).
+const getJson = url => fetch(url).then(r => (r.ok ? r.json() : undefined)).catch(() => undefined); // undefined = unreachable, null = not found
+const vcache = JSON.parse(localStorage.getItem('yv2') || '{}');
 export async function findVideos(song) {
   const k = `${song.title}|${song.artist}`;
   if (!(k in vcache)) {
     const q = `${song.title} ${artistsOf(song.artist)[0] || ''}`;
-    const res = await Promise.all([q, q + ' live'].map(s =>
-      fetch('/yt/videos?q=' + encodeURIComponent(s)).then(r => (r.ok ? r.json() : null)).catch(() => null)));
-    if (res.every(r => r === null)) return []; // helper not running: don't cache, try again next show
-    vcache[k] = pickVideos(song, res.flat().filter(Boolean)).map(({ id, kind, duration }) => ({ id, kind, duration }));
-    localStorage.setItem('yv', JSON.stringify(vcache));
+    const res = await Promise.all([[q, 'videos'], [q + ' live', 'videos'], [q, 'songs']].map(([s, type]) =>
+      getJson(`/yt/videos?type=${type}&q=${encodeURIComponent(s)}`)));
+    if (res.every(r => r === undefined)) return []; // search unavailable: don't cache, try again next show
+    const list = pickVideos(song, res.flat().filter(Boolean)).map(({ id, kind, duration }) => ({ id, kind, duration }));
+    const ch = list.length ? await getJson('/yt/chorus?ids=' + list.map(v => v.id).join(',')) || {} : {};
+    // no heatmap (new or niche upload): guess the first chorus at ~30% for 30s
+    vcache[k] = list.map(v => ({ ...v, chorus: ch[v.id] || { start: Math.round(v.duration * 0.3), end: Math.round(v.duration * 0.3) + 30 } }));
+    localStorage.setItem('yv2', JSON.stringify(vcache));
   }
   return vcache[k];
+}
+
+// Artist photo (wide YouTube Music header), cached per artist name.
+const acache = JSON.parse(localStorage.getItem('ap') || '{}');
+export async function artistPhoto(name) {
+  if (!name) return null;
+  if (!(name in acache)) {
+    const a = await getJson('/yt/artist?name=' + encodeURIComponent(name));
+    if (a === undefined) return null;
+    acache[name] = a?.photo || null;
+    localStorage.setItem('ap', JSON.stringify(acache));
+  }
+  return acache[name];
+}
+
+// Video ID → canonical song (see settleYouTube in data.js). 40 IDs per request, 4 requests at a time.
+export async function resolveVideos(ids, known = {}, onProgress) {
+  const todo = ids.filter(id => !(id in known)), meta = { ...known };
+  const chunks = Array.from({ length: Math.ceil(todo.length / 40) }, (_, i) => todo.slice(i * 40, i * 40 + 40));
+  for (let i = 0; i < chunks.length; i += 4) {
+    const got = await Promise.all(chunks.slice(i, i + 4).map(c => getJson('/yt/resolve?ids=' + c.join(','))));
+    for (const g of got) for (const [id, m] of Object.entries(g || {})) if (m) meta[id] = m; // failed lookups retry next import
+    onProgress?.(Math.min((i + 4) * 40, todo.length), todo.length);
+  }
+  return meta;
 }
 
 const cache = JSON.parse(localStorage.getItem('itunes') || '{}');

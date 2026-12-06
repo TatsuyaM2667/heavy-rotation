@@ -106,7 +106,7 @@ export function createStage(canvas) {
   const mouse = { x: 0, y: 0 };
   addEventListener('pointermove', e => { mouse.x = e.clientX / innerWidth - 0.5; mouse.y = e.clientY / innerHeight - 0.5; });
 
-  const state = { warp: 1, still: matchMedia('(prefers-reduced-motion: reduce)').matches };
+  const state = { warp: 1, bloom: 0.6, beam: 0.2, level: 0, still: matchMedia('(prefers-reduced-motion: reduce)').matches };
   let last = 0;
   renderer.setAnimationLoop(t => {
     const dt = Math.min((t - last) / 1000, 0.05); last = t;
@@ -127,6 +127,11 @@ export function createStage(canvas) {
     camera.position.x += (mouse.x * 1.2 - camera.position.x) * 0.04;
     camera.position.y += (-mouse.y * 0.8 - camera.position.y) * 0.04;
     camera.lookAt(0, 0, -4);
+    // music level from the visualizer: beams flare, bloom swells and the halo rings breathe on the beat
+    const lv = state.still ? 0 : state.level;
+    bloom.strength = state.bloom + lv * 0.55;
+    beamMat.uniforms.intensity.value = state.beam + lv * 0.22;
+    rings.forEach((r, i) => r.scale.setScalar(1 + lv * (0.06 + i * 0.03)));
     scene.background.copy(STUDIO).lerp(accent, 0.12);
     scene.fog.color.copy(scene.background);
     composer.render();
@@ -141,8 +146,8 @@ export function createStage(canvas) {
     },
     burst(power = 14) {
       gsap.fromTo(state, { warp: power }, { warp: 1, duration: 1.6, ease: 'expo.out' });
-      gsap.fromTo(beamMat.uniforms.intensity, { value: 0.6 }, { value: 0.2, duration: 1.2, ease: 'power3.out' });
-      gsap.fromTo(bloom, { strength: 1.4 }, { strength: 0.6, duration: 1.4, ease: 'power3.out' });
+      gsap.fromTo(state, { beam: 0.6 }, { beam: 0.2, duration: 1.2, ease: 'power3.out' });
+      gsap.fromTo(state, { bloom: 1.4 }, { bloom: 0.6, duration: 1.4, ease: 'power3.out' });
     },
     showVinyl(art) {
       if (labelMat && art) texLoader.load(art, tex => {
@@ -154,6 +159,7 @@ export function createStage(canvas) {
       gsap.fromTo(vinyl.position, { x: 14, z: -10 }, { x: 3.2, z: -1, duration: 2.2, ease: 'expo.out' });
       gsap.fromTo(vinyl.rotation, { x: -1.2, y: 0.9 }, { x: -0.25, y: -0.35, duration: 2.2, ease: 'expo.out' });
     },
+    pulse(v) { state.level = v; },
     hideVinyl() {
       gsap.to(vinyl.position, { x: 16, duration: 0.8, ease: 'power3.in', onComplete: () => { vinyl.visible = false; } });
     },

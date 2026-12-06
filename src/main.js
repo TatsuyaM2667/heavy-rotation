@@ -1,13 +1,14 @@
 import '@fontsource-variable/archivo/wdth.css';
 import './style.css';
 import gsap from 'gsap';
-import { parseFile, buildChart, demoPlays, mergePlays, newSinceLast } from './data.js';
+import { parseFile, buildChart, demoPlays, mergePlays, newSinceLast, ytToResolve, settleYouTube } from './data.js';
 import {
-  SPOTIFY_ID, LASTFM_KEY, APPLE_TOKEN, spotifyLogin, spotifyLogout, spotifyToken, spotifyRecent, spotifyTop, lastfmFetch, listenbrainzFetch,
+  SPOTIFY_ID, LASTFM_KEY, APPLE_TOKEN, spotifyLogin, spotifyLogout, spotifyToken, spotifyRecent, spotifyTop, lastfmFetch, listenbrainzFetch, resolveVideos,
   appleLinked, appleLogin, appleLogout, appleRecent, ytStatus, ytLogin, ytLogout, ytRecent,
 } from './sources.js';
 import { createStage } from './stage.js';
 import { runShow } from './show.js';
+import { unlockAudio } from './viz.js';
 
 const $ = id => document.getElementById(id);
 const stage = createStage($('stage'));
@@ -124,8 +125,19 @@ function sync(force = false) {
 async function importFiles(files) {
   const errs = [];
   for (const f of files) {
-    try { plays = mergePlays(plays, parseFile(f.name, await f.text())); }
-    catch (e) { errs.push(e.message); }
+    try {
+      let add = parseFile(f.name, await f.text());
+      // YouTube history: turn MV / live / audio uploads into plays of the song itself, drop non-music videos
+      const ids = ytToResolve(add, plays);
+      let meta = {};
+      if (ids.length) {
+        const known = await kv('readonly', s => s.get('ytmeta')).catch(() => null) || {};
+        meta = await resolveVideos(ids, known, (n, t) => { status.textContent = `YouTube の動画を曲に照らし合わせています（${n.toLocaleString()} / ${t.toLocaleString()}）`; });
+        await kv('readwrite', s => s.put(meta, 'ytmeta')).catch(() => {});
+      }
+      add = settleYouTube(add, meta);
+      plays = mergePlays(plays, add);
+    } catch (e) { errs.push(e.message); }
   }
   refresh([...errs, await save()].filter(Boolean).join('\n'));
 }
@@ -210,8 +222,8 @@ async function start(source) {
   });
 }
 
-$('start').onclick = () => start(plays);
-$('demo').onclick = () => start(demoPlays());
+$('start').onclick = () => { unlockAudio(); start(plays); };
+$('demo').onclick = () => { unlockAudio(); start(demoPlays()); };
 
 gsap.fromTo('.wordmark', { fontVariationSettings: "'wdth' 62, 'wght' 900" }, { fontVariationSettings: "'wdth' 125, 'wght' 900", duration: 1.4, ease: 'expo.out' });
 refresh('');

@@ -1,6 +1,9 @@
 // The broadcast: one GSAP master timeline with a label per rank so skip = seek to next label.
 import gsap from 'gsap';
-import { lookup, findVideos } from './sources.js';
+import { lookup, findVideos, artistPhoto } from './sources.js';
+import { artistsOf, LIVE, NOT_MV } from './data.js';
+import { createViz, detectBpm } from './viz.js';
+import { sfx } from './sfx.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const fmt = new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -34,13 +37,14 @@ function artColor(url) {
 }
 
 async function enrich(e) {
-  const videos = findVideos(e);
+  const videos = findVideos(e), photo = artistPhoto(artistsOf(e.artist)[0]);
   if (!e.art || !e.preview) {
     const x = await lookup(e.title, e.artist);
     e.art ||= x?.art; e.preview = x?.preview;
   }
   e.color = (e.art && await artColor(e.art)) || hashColor(e.title);
   e.videos = (await videos).filter(v => !blocked.has(v.id));
+  e.photo = await photo;
 }
 
 // Labels often disable embedding on their official MVs (player error 101/150) and nothing in search results
@@ -55,8 +59,9 @@ const loadYT = () => ytApi ??= new Promise(res => {
   window.onYouTubeIframeAPIReady = () => res(window.YT);
   document.head.append(Object.assign(document.createElement('script'), { src: 'https://www.youtube.com/iframe_api' }));
 });
-// Start near the chorus rather than on the intro: MVs ~30% in, live clips ~20% in (after the MC/intro).
-const startAt = v => Math.round((v.duration || 0) * (v.kind === 'MV' ? 0.3 : 0.2));
+// Each candidate carries its chorus window (YouTube "most replayed" heatmap, see server/innertube.js)
+const startAt = v => v.chorus?.start ?? Math.round((v.duration || 0) * 0.3);
+const clipLen = v => (v.chorus ? v.chorus.end - v.chorus.start : 30);
 
 const SOURCES = { spotify: 'Spotify', apple: 'Apple Music', youtube: 'YouTube', lastfm: 'Last.fm', listenbrainz: 'ListenBrainz' };
 const srcBar = (by, cls = '') => {
@@ -80,15 +85,28 @@ const artHtml = e => e.art
   ? `<img src="${esc(e.art)}" alt="" crossorigin="anonymous">`
   : `<div class="art-fallback" style="--c:${e.color}">${esc(e.title.slice(0, 1))}</div>`;
 
-const entryHtml = e => `
+const tease = (e, span) => e.plays == null ? ''
+  : `<p class="card-tease"><span class="t-move">${e.move === 'new' ? '初登場' : e.last ? `前回 ${e.last}位` : ''}</span><span class="t-plays">${span}に <b data-count="${e.plays}">0</b> 回</span></p>`;
+
+const entryHtml = (e, span) => `
   <section class="entry ${e.rank <= 3 ? 'top' : ''}" style="--accent:${e.color}" aria-label="${e.rank}位 ${esc(e.title)} ${esc(e.artist)}">
-    <div class="rank">${e.rank}</div>
-    <figure class="art${e.videos?.length ? ' wide' : ''}">${artHtml(e)}<div class="yt"></div><div class="art-shine"></div></figure>
-    <div class="meta">
-      ${moveHtml(e)}
-      <div class="line"><h2>${esc(e.title)}</h2></div>
-      <div class="line"><p>${esc(e.artist)}</p></div>
-      ${e.plays != null ? `<div class="count"><b>${e.plays}</b>回 <span>${Math.round(e.ms / 60000)}分</span></div>${srcBar(e.by)}${srcLegend(e.by)}` : '<div class="count">Spotify のトップトラック</div>'}
+    <div class="card">
+      ${e.rank <= 3 ? tease(e, span) : ''}
+      <div class="card-rank"><span>第</span><b>${e.rank}</b><span>位</span></div>
+    </div>
+    <div class="screen">
+      ${e.photo ? `<div class="photo"><img src="${esc(e.photo)}" alt=""></div>` : ''}
+      <div class="yt"></div>
+      <figure class="art">${artHtml(e)}<div class="art-shine"></div></figure>
+      <div class="lower">
+        <div class="badge"><b>${e.rank}</b><span>位</span></div>
+        <div class="meta">
+          ${moveHtml(e)}
+          <div class="line"><h2>${esc(e.title)}</h2></div>
+          <div class="line"><p>${esc(e.artist)}</p></div>
+          ${e.plays != null ? `<div class="count"><b>${e.plays}</b>回 <span>${Math.round(e.ms / 60000)}分</span></div>${srcBar(e.by)}${srcLegend(e.by)}` : '<div class="count">Spotify のトップトラック</div>'}
+        </div>
+      </div>
     </div>
   </section>`;
 
@@ -106,8 +124,7 @@ export async function runShow({ chart, stage, root, onExit }) {
   await Promise.all(entries.map(enrich));
 
   const range = chart.start ? `${fmt.format(chart.start)} – ${fmt.format(chart.end - 1)}` : 'Spotify のトップトラック';
-  const topArtistArt = h?.topArtist && entries.find(e => e.artist.includes(h.topArtist[0]))?.art;
-  const tickerText = entries.map(e => `<span><b>${e.rank}位</b>${esc(e.title)}<i>${esc(e.artist)}</i></span>`).join('');
+  const topArtistArt = h?.topArtist && (await artistPhoto(h.topArtist[0]) || entries.find(e => e.artist.includes(h.topArtist[0]))?.art);
   const bySrc = h ? Object.fromEntries(h.bySource) : {};
 
   root.innerHTML = `
@@ -118,8 +135,8 @@ export async function runShow({ chart, stage, root, onExit }) {
         <h1 class="intro-title">Heavy<br>Rotation</h1>
         <p class="intro-sub">${chart.stale ? `記録が${fmt.format(chart.end - 1)}までしかないため、その日までの${P.name}チャートです。` : `${P.name}チャート、${n}位から発表します`}</p>
       </div>
-      <div class="slot">${entries.map(entryHtml).join('')}</div>
-      <ol class="ladder">${entries.map(e => `<li style="--accent:${e.color}"><b>${e.rank}</b><span>${esc(e.title)}</span></li>`).join('')}</ol>
+      <div class="slot">${entries.map(e => entryHtml(e, P.span)).join('')}</div>
+      <div class="blackout"></div>
       <div class="interstitial top3"><span>ここからは上位3曲</span><strong>TOP 3</strong></div>
       <div class="interstitial drum"><span>${P.now}の第1位は</span><strong>1</strong></div>
       ${h ? `
@@ -132,7 +149,7 @@ export async function runShow({ chart, stage, root, onExit }) {
         <ol>${entries.map(e => `<li style="--accent:${e.color}"><b class="pos">${e.rank}</b>${e.art ? `<img src="${esc(e.art)}" alt="">` : '<i class="noart"></i>'}<div class="t"><span>${esc(e.title)}</span><small>${esc(e.artist)}</small></div>${moveHtml(e)}${e.plays != null ? `<span class="n">${e.plays}回</span>${srcBar(e.by, 'mini')}` : ''}</li>`).join('')}</ol>
         <div class="finale-actions"><button class="replay">もう一度見る</button><button class="exit">最初の画面に戻る</button></div>
       </div>
-      <div class="ticker" aria-hidden="true"><div class="ticker-track">${tickerText}${tickerText}</div></div>
+      <canvas class="viz" aria-hidden="true"></canvas>
       <div class="flash"></div>
       <div class="confetti"></div>
       <nav class="controls"><button class="mute">音を消す</button><button class="skip">次へ</button></nav>
@@ -141,47 +158,82 @@ export async function runShow({ chart, stage, root, onExit }) {
   const q = s => root.querySelector(s), qa = s => [...root.querySelectorAll(s)];
   const show = q('.show');
 
-  // Audio: 30s iTunes previews for the top 3
+  // Visualizer, and the 3D stage pulsing to its level
+  const viz = createViz(q('.viz'));
+  const pulse = () => stage.pulse(viz.level);
+  gsap.ticker.add(pulse);
+
+  // Audio: the 30s iTunes preview, when no YouTube upload of the song can be embedded
   let audio = null, muted = false;
-  const stopAudio = () => { if (audio) { const a = audio; gsap.to(a, { volume: 0, duration: 0.6, onComplete: () => a.pause() }); audio = null; } };
-  // MV / live clip: plays inside the entry's frame; falls through the candidates when embedding is blocked
-  let player = null, seq = 0;
+  const stopAudio = () => { viz.idle(); if (audio) { const a = audio; gsap.to(a, { volume: 0, duration: 0.6, onComplete: () => a.pause() }); audio = null; } };
+  // MV / live clip / official audio. It starts loading, muted, while the rank card is up (`lead` seconds before
+  // the chorus) so the chorus is already rolling at the cut; reveal() turns the sound up.
+  // Falls through the candidates when a label blocks embedding.
+  let player = null, seq = 0, cur = null;
   const stopVideo = () => {
-        seq++;
-    qa('.art.playing').forEach(f => f.classList.remove('playing'));
+    seq++; cur = null;
+    qa('.screen[data-kind]').forEach(f => { f.classList.remove('playing'); delete f.dataset.kind; }); // so a replay shows the clip again
     if (!player) return;
     const p = player, o = { v: 80 };
     player = null;
     gsap.to(o, { v: 0, duration: 0.4, onUpdate: () => p.setVolume?.(o.v), onComplete: () => p.destroy?.() });
   };
-  const playVideo = async (fig, list, fallback) => {
+  const playVideo = async (scr, list, lead, preview, onFail) => {
     stopVideo();
-    const my = seq, YT = await loadYT();
+    const my = seq, st = cur = { revealed: false, ready: false, failed: false, onFail };
+    const YT = await loadYT();
     if (my !== seq) return; // skipped while the API was loading
-    const host = fig.querySelector('.yt');
+    const host = scr.querySelector('.yt');
     host.innerHTML = '<div></div>';
     let i = 0;
+    const from = v => Math.max(0, startAt(v) - (st.revealed ? 0 : lead));
     player = new YT.Player(host.firstChild, {
       videoId: list[0].id, width: '100%', height: '100%',
-      playerVars: { autoplay: 1, controls: 0, start: startAt(list[0]), rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1, fs: 0 },
+      playerVars: { autoplay: 1, controls: 0, start: Math.floor(from(list[0])), rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1, fs: 0 },
       events: {
-        onReady: ev => { if (my !== seq) return; if (muted) ev.target.mute(); else ev.target.unMute(); ev.target.setVolume(80); ev.target.playVideo(); },
-        onStateChange: ev => { if (my === seq && ev.data === YT.PlayerState.PLAYING) { fig.dataset.kind = list[i].kind; fig.classList.add('playing'); } },
+        onReady: ev => {
+          if (my !== seq) return;
+          st.ready = true;
+          ev.target.setVolume(80);
+          if (st.revealed && !muted) ev.target.unMute(); else ev.target.mute();
+          ev.target.playVideo();
+        },
+        onStateChange: ev => {
+          if (my !== seq || ev.data !== YT.PlayerState.PLAYING || scr.dataset.kind) return;
+          // search results carry YouTube Music's short title; the real one can say "Dance Practice" or "Live at …"
+          const real = ev.target.getVideoData?.().title || '';
+          if (NOT_MV.test(real) && i + 1 < list.length) { i++; return ev.target.loadVideoById({ videoId: list[i].id, startSeconds: from(list[i]) }); }
+          scr.dataset.kind = list[i].kind === 'MV' && LIVE.test(real) ? 'LIVE' : list[i].kind;
+          if (list[i].kind !== 'AUDIO') scr.classList.add('playing'); // official audio: keep the photo and artwork, the iframe only supplies sound
+          detectBpm(preview).then(b => { if (my === seq) viz.beat(b); }); // tempo-synced bars: the iframe's audio can't be analysed
+        },
         onError: ev => {
           if (my !== seq) return;
           if (ev.data === 101 || ev.data === 150) block(list[i].id);
-          if (++i < list.length) return ev.target.loadVideoById({ videoId: list[i].id, startSeconds: startAt(list[i]) });
-          fig.classList.remove('wide'); // nothing embeddable: back to the artwork (and preview audio for the top 3)
-          fallback();
+          if (++i < list.length) return ev.target.loadVideoById({ videoId: list[i].id, startSeconds: from(list[i]) });
+          st.failed = true; // nothing embeddable: the preview audio takes over (now, or at the cut)
+          if (st.revealed) onFail();
         },
       },
     });
+  };
+  const reveal = () => {
+    if (!cur) return;
+    cur.revealed = true;
+    if (cur.failed) return cur.onFail();
+    if (cur.ready && player && !muted) {
+      player.unMute();
+      const o = { v: 0 };
+      gsap.to(o, { v: 80, duration: 0.5, onUpdate: () => player?.setVolume?.(o.v) });
+    }
   };
 
   const playAudio = url => {
     stopAudio();
     if (!url) return;
-    audio = new Audio(url); audio.volume = 0; audio.muted = muted;
+    audio = new Audio(); audio.crossOrigin = 'anonymous'; audio.src = url; // CORS so the analyser can read it
+    audio.volume = 0; audio.muted = muted;
+    viz.audio(audio);
     audio.play().catch(() => {});
     gsap.to(audio, { volume: 0.8, duration: 1.5 });
   };
@@ -195,73 +247,104 @@ export async function runShow({ chart, stage, root, onExit }) {
     .fromTo('.intro-title', { fontVariationSettings: "'wdth' 62, 'wght' 900", clipPath: 'inset(0 100% 0 0)' }, { fontVariationSettings: "'wdth' 125, 'wght' 900", clipPath: 'inset(0 0% 0 0)', duration: 1.6, ease: EASE })
     .from('.bug', { xPercent: 120, duration: 0.6, ease: EASE }, '<0.3')
     .from('.intro-when, .intro-sub', { opacity: 0, duration: 0.6, stagger: 0.2 }, '<0.4')
-    .from('.ticker', { yPercent: 100, duration: 0.6, ease: EASE }, '<')
     .to('.intro', { clipPath: 'inset(0 0 0 100%)', duration: 0.5, ease: 'power3.in' }, '+=1.4');
 
-  const ladder = qa('.ladder li');
+  const beat = (strength, at) => fx(() => { sfx.heartbeat(strength); stage.burst(3); }, at);
   entries.slice().reverse().forEach(e => {
     const el = qa('.entry')[e.rank - 1];
     const fast = e.rank > 10, top = e.rank <= 3;
-    const vid = e.videos?.length > 0;
-    const hold = (fast ? 1.2 : top ? 6 : 2.4) + (vid ? (fast ? 1.2 : 2.2) : 0); // let the clip actually play
     const s = sel => el.querySelector(sel);
+    const card = s('.card'), scr = s('.screen');
+    const vid = e.videos?.length > 0;
+    // every song plays its whole chorus on the big screen (+1.5s slack for the player); the preview is 30s
+    const clip = vid ? clipLen(e.videos[0]) : e.preview ? 29.5 : 0;
+    const hold = Math.max(fast ? 1.2 : top ? 6 : 2.4, clip + 1.5);
 
     if (e.rank === 3 && n >= 3) {
       tl.addLabel('top3');
-      fx(() => { stage.burst(25); stage.setColor('#FFE500', 0.6); }, 'top3+=0.01');
+      fx(() => { stage.burst(25); stage.setColor('#FFE500', 0.6); sfx.hit(); }, 'top3+=0.01');
       tl.set('.top3', { autoAlpha: 1 })
         .from('.top3 span', { opacity: 0, duration: 0.5 })
         .fromTo('.top3 strong', { fontVariationSettings: "'wdth' 125, 'wght' 900", letterSpacing: '0.4em', opacity: 0 }, { fontVariationSettings: "'wdth' 62, 'wght' 900", letterSpacing: '0em', opacity: 1, duration: 1.2, ease: EASE }, '<0.3')
         .to('.top3', { clipPath: 'inset(0 0 100% 0)', duration: 0.5, ease: 'power3.in' }, '+=1');
     }
     if (e.rank === 1) {
+      // lights out, a drumroll and the heartbeat under it
       tl.addLabel('drum');
-      fx(() => stage.burst(4), 'drum+=0.01');
-      tl.set('.drum', { autoAlpha: 1 })
-        .from('.drum span', { opacity: 0, duration: 0.6 })
-        .from('.drum strong', { opacity: 0, scale: 0.6, duration: 1.6, ease: 'power1.in' }, '<')
-        .to('.drum strong', { x: 'random(-6,6)', y: 'random(-4,4)', duration: 0.05, repeat: 14, yoyo: true }, '<0.8') // drumroll shake
+      fx(() => { stage.setColor('#000000', 0.8); sfx.roll(3.2); }, 'drum+=0.01');
+      tl.to('.blackout', { autoAlpha: 0.85, duration: 0.6 }, 'drum')
+        .set('.drum', { autoAlpha: 1 }, 'drum')
+        .from('.drum span', { opacity: 0, duration: 0.6 }, 'drum+=0.3')
+        .from('.drum strong', { opacity: 0, scale: 0.6, duration: 2.4, ease: 'power1.in' }, '<')
+        .to('.drum strong', { x: 'random(-8,8)', y: 'random(-5,5)', duration: 0.05, repeat: 18, yoyo: true }, '<1.4') // drumroll shake
         .to('.drum', { autoAlpha: 0, scale: 2.5, duration: 0.4, ease: 'power3.in' })
-        .fromTo('.flash', { opacity: 1 }, { opacity: 0, duration: 1.4, ease: 'power2.out', immediateRender: false });
+        .to('.blackout', { autoAlpha: 0, duration: 0.4 }, '<');
+      [0.2, 1.0, 1.7, 2.3, 2.8].forEach((t, i) => beat(0.6 + i * 0.1, `drum+=${t}`));
     }
 
+    // 1) the rank card: "第16位". Top 3 tease first: last week's position, then this week's plays counting up
+    //    over a quickening heartbeat. The clip is loading underneath, muted.
     const L = `e${e.rank}`;
+    const cardDur = top ? 4.8 : fast ? 1.5 : 2.2;
+    const slam = top ? 3.6 : fast ? 0.15 : 0.7;
     tl.addLabel(L);
     fx(() => {
-      stage.setColor(e.color, fast ? 0.5 : 1.2);
-      stage.burst(top ? 30 : fast ? 10 : 16);
-      const audio = () => top && playAudio(e.preview);
-      if (vid) playVideo(s('.art'), e.videos, audio); else audio();
-      if (e.rank === 1) stage.showVinyl(e.art);
+      stage.setColor(e.color, 0.6);
+      viz.color(e.color);
+      if (vid) playVideo(scr, e.videos, cardDur, e.preview, () => playAudio(e.preview));
     }, L + '+=0.01');
+    tl.set(el, { autoAlpha: 1 }, L).set(card, { autoAlpha: 1, clipPath: 'inset(0 0 0 0)' }, L).set(scr, { autoAlpha: 0 }, L)
+      .to('.viz', { autoAlpha: 0, duration: 0.3 }, L);
+    if (top && s('.card-tease')) {
+      const n0 = s('.card-tease [data-count]'), o = { v: 0 };
+      tl.from(s('.t-move'), { yPercent: 100, opacity: 0, duration: 0.6, ease: EASE }, L + '+=0.2')
+        .from(s('.t-plays'), { yPercent: 100, opacity: 0, duration: 0.6, ease: EASE }, L + '+=1.0')
+        .to(o, { v: e.plays, duration: 2.2, ease: 'power2.in', onUpdate: () => { n0.textContent = Math.round(o.v); } }, L + '+=1.2');
+      [0.3, 1.1, 1.8, 2.4, 2.9, 3.3].forEach((t, i) => beat(0.5 + i * 0.1, `${L}+=${t}`));
+      tl.fromTo(card, { scale: 1 }, { scale: 1.025, duration: 0.12, yoyo: true, repeat: 11, ease: 'power1.inOut' }, L + '+=0.3'); // the card throbs with it
+    } else if (!fast) beat(0.5, L + '+=0.05');
+    fx(() => { sfx.hit(top); stage.burst(top ? 30 : fast ? 10 : 16); }, `${L}+=${slam}`);
+    tl.fromTo(s('.card-rank b'), { fontVariationSettings: "'wdth' 125, 'wght' 900", scale: 1.7, opacity: 0 }, { fontVariationSettings: "'wdth' 62, 'wght' 900", scale: 1, opacity: 1, duration: 0.55, ease: 'expo.out' }, `${L}+=${slam}`)
+      .from(s('.card-rank').querySelectorAll('span'), { opacity: 0, x: i => (i ? 40 : -40), duration: 0.4, ease: EASE }, `${L}+=${slam + 0.1}`);
 
-    tl.set(el, { autoAlpha: 1 }, L)
-      .fromTo(s('.rank'), { fontVariationSettings: "'wdth' 125, 'wght' 900", xPercent: -40, opacity: 0 }, { fontVariationSettings: "'wdth' 62, 'wght' 900", xPercent: 0, opacity: 1, duration: 1, ease: EASE }, L)
-      .fromTo(s('.art'), { clipPath: 'inset(0 100% 0 0)', rotateY: -30 }, { clipPath: 'inset(0 0% 0 0)', rotateY: 0, duration: 0.9, ease: EASE }, L + '+=0.1')
-      .fromTo(s('.art-shine'), { xPercent: -150 }, { xPercent: 150, duration: 1.2, ease: 'power2.inOut' }, L + '+=0.5')
-      .from(el.querySelectorAll('.line > *'), { yPercent: 110, duration: 0.8, stagger: 0.08, ease: EASE }, L + '+=0.25')
-      .from(s('.move') || [], { scale: 0, opacity: 0, duration: 0.6, ease: 'back.out(3)' }, L + '+=0.5')
-      .from(el.querySelectorAll('.count, .legend'), { opacity: 0, duration: 0.5 }, L + '+=0.6')
-      .from(el.querySelectorAll('.srcbar i'), { scaleX: 0, transformOrigin: 'left', duration: 0.7, stagger: 0.1, ease: EASE }, L + '+=0.6')
-      .to(ladder[e.rank - 1], { autoAlpha: 1, x: 0, duration: 0.5, ease: EASE }, L + '+=0.6');
+    // 2) cut to the big screen: the clip (or the artist photo + artwork) full-bleed, a lower third with the song
+    const R = tl.labels[L] + cardDur; // absolute time: GSAP can't chain "label+=a+=b"
+    fx(() => {
+      stage.burst(top ? 20 : 8);
+      if (vid) reveal(); else playAudio(e.preview);
+      if (e.rank === 1) { stage.showVinyl(e.art); sfx.hit(true); }
+    }, R);
+    tl.to(card, { clipPath: 'inset(0 0 0 100%)', duration: 0.3, ease: 'power3.in' }, R)
+      .set(scr, { autoAlpha: 1 }, R)
+      .fromTo(scr, { clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)', duration: 0.45, ease: 'expo.out' }, R)
+      .fromTo('.flash', { opacity: top ? 0.9 : 0.35 }, { opacity: 0, duration: top ? 1.2 : 0.5, ease: 'power2.out', immediateRender: false }, R)
+      .to('.viz', { autoAlpha: 1, duration: 0.5 }, R);
+    if (e.photo) tl.fromTo(s('.photo img'), { scale: 1.14, xPercent: -2 }, { scale: 1, xPercent: 2, duration: hold + 1, ease: 'none' }, R); // slow push across the artist photo
+    tl.fromTo(s('.art'), { clipPath: 'inset(0 100% 0 0)', rotateY: -30 }, { clipPath: 'inset(0 0% 0 0)', rotateY: 0, duration: 0.9, ease: EASE }, R + 0.15)
+      .fromTo(s('.art-shine'), { xPercent: -150 }, { xPercent: 150, duration: 1.2, ease: 'power2.inOut' }, R + 0.6)
+      .from(s('.badge'), { xPercent: -110, duration: 0.6, ease: EASE }, R + 0.2)
+      .from(el.querySelectorAll('.line > *'), { yPercent: 110, duration: 0.8, stagger: 0.08, ease: EASE }, R + 0.35)
+      .from(s('.lower .move') || [], { scale: 0, opacity: 0, duration: 0.6, ease: 'back.out(3)' }, R + 0.6)
+      .from(scr.querySelectorAll('.count, .legend'), { opacity: 0, duration: 0.5 }, R + 0.7)
+      .from(scr.querySelectorAll('.srcbar i'), { scaleX: 0, transformOrigin: 'left', duration: 0.7, stagger: 0.1, ease: EASE }, R + 0.7);
 
     if (e.rank === 1) {
       tl.add(() => {
         const box = q('.confetti');
-        box.innerHTML = Array.from({ length: 90 }, (_, i) => `<i style="--h:${i * 37 % 360}"></i>`).join('');
+        box.innerHTML = Array.from({ length: 120 }, (_, i) => `<i style="--h:${i * 37 % 360}"></i>`).join('');
         gsap.fromTo(box.children, { x: 0, y: 0, opacity: 1, rotate: 0 },
-          { x: 'random(-700,700)', y: 'random(-500,500)', rotate: 'random(-720,720)', opacity: 0, duration: 'random(1.6,3.2)', ease: 'expo.out' });
-      }, L + '+=0.3');
+          { x: 'random(-800,800)', y: 'random(-500,500)', rotate: 'random(-720,720)', opacity: 0, duration: 'random(1.6,3.6)', ease: 'expo.out' });
+      }, R + 0.2);
     }
 
-    tl.to(el, { clipPath: 'inset(0 0 0 100%)', duration: 0.4, ease: 'power3.in' }, `${L}+=${0.9 + hold}`)
-      .set(el, { autoAlpha: 0 });
+    tl.to(el, { clipPath: 'inset(0 0 0 100%)', duration: 0.4, ease: 'power3.in' }, R + hold)
+      .set(el, { autoAlpha: 0, clipPath: 'none' });
     fx(() => { stopAudio(); stopVideo(); }, '<');
     if (e.rank === 1) fx(() => stage.hideVinyl(), '<');
   });
 
   // Highlights
-  if (h) tl.to('.ladder', { autoAlpha: 0, duration: 0.3 });
+  if (h) tl.to('.viz', { autoAlpha: 0, duration: 0.3 });
   for (const sel of h ? ['.hl-min', '.hl-artist', '.hl-mix'] : []) {
     const el = q(sel);
     tl.addLabel(sel);
@@ -278,7 +361,7 @@ export async function runShow({ chart, stage, root, onExit }) {
 
   tl.addLabel('finale');
   fx(() => { stage.burst(10); stage.setColor(entries[0]?.color || '#1D2BD8'); }, 'finale+=0.01');
-  tl.to('.ladder, .controls', { autoAlpha: 0, duration: 0.4 }, 'finale')
+  tl.to('.controls, .viz', { autoAlpha: 0, duration: 0.4 }, 'finale')
     .set('.finale', { autoAlpha: 1 })
     .fromTo('.finale h2', { fontVariationSettings: "'wdth' 62, 'wght' 900" }, { fontVariationSettings: "'wdth' 125, 'wght' 900", duration: 1.2, ease: EASE })
     .from('.finale li', { clipPath: 'inset(0 100% 0 0)', stagger: 0.035, duration: 0.6, ease: EASE }, '<0.2')
@@ -295,9 +378,9 @@ export async function runShow({ chart, stage, root, onExit }) {
   };
   addEventListener('keydown', onKey);
   q('.skip').onclick = skip;
-  q('.mute').onclick = e => { muted = !muted; if (audio) audio.muted = muted; if (player?.mute) muted ? player.mute() : player.unMute(); e.currentTarget.textContent = muted ? '音を出す' : '音を消す'; };
+  q('.mute').onclick = e => { muted = !muted; sfx.mute(muted); if (audio) audio.muted = muted; if (player?.mute && cur?.revealed) muted ? player.mute() : player.unMute(); e.currentTarget.textContent = muted ? '音を出す' : '音を消す'; };
   q('.replay').onclick = () => { qa('.confetti i').forEach(i => i.remove()); tl.restart(); };
-  q('.exit').onclick = () => { stopAudio(); stopVideo(); removeEventListener('keydown', onKey); tl.kill(); onExit(); };
+  q('.exit').onclick = () => { stopAudio(); stopVideo(); viz.destroy(); gsap.ticker.remove(pulse); stage.pulse(0); removeEventListener('keydown', onKey); tl.kill(); onExit(); };
 
   gsap.set(show, { autoAlpha: 1 });
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) tl.progress(1);

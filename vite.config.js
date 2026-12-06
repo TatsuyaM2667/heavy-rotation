@@ -1,7 +1,12 @@
 import { defineConfig } from 'vite';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { onRequestGet as ytVideos } from './functions/yt/videos.js';
+import * as videos from './functions/yt/videos.js';
+import * as chorus from './functions/yt/chorus.js';
+import * as resolve from './functions/yt/resolve.js';
+import * as artist from './functions/yt/artist.js';
+
+const FNS = { videos, chorus, resolve, artist }; // functions/yt/*.js, served the way Cloudflare Pages does
 
 const PY = '.venv/bin/python';
 
@@ -9,9 +14,12 @@ const PY = '.venv/bin/python';
 const ytHelper = {
   name: 'ytmusic-helper',
   configureServer(server) {
-    // MV search runs the same Pages Function the deployed site uses (no Python needed)
-    server.middlewares.use('/yt/videos', async (req, res) => {
-      const r = await ytVideos({ request: new Request('http://x/yt/videos' + req.url) });
+    // /yt/videos, /yt/chorus, … run the same Pages Functions the deployed site uses (no Python needed);
+    // anything else under /yt goes on to the Python login helper through the proxy
+    server.middlewares.use('/yt', async (req, res, next) => {
+      const fn = FNS[req.url.slice(1).split(/[?/]/)[0]];
+      if (!fn) return next();
+      const r = await fn.onRequestGet({ request: new Request('http://x/yt' + req.url) });
       res.writeHead(r.status, { 'content-type': 'application/json' }).end(await r.text());
     });
     if (!existsSync(PY)) return;

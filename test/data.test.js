@@ -116,3 +116,49 @@ test('pickVideos: skips dance practice / lyric / teaser uploads', async () => {
   const got = pickVideos({ title: 'Super Shy', artist: 'NewJeans' }, [v('p', "NewJeans 'Super Shy' Dance Practice"), v('t', "'Super Shy' Official Teaser"), v('mv', "NewJeans (뉴진스) 'Super Shy' Official MV")]);
   assert.deepEqual(got.map(x => x.id), ['mv']);
 });
+
+test('youtube history: MVs (even untagged ones on the artist channel) become song plays', async () => {
+  const { ytToResolve, settleYouTube, mergePlays, buildChart } = await import('../src/data.js');
+  const t = Date.UTC(2024, 4, 1);
+  const add = parseFile('watch-history.json', JSON.stringify([
+    { header: 'YouTube', title: '米津玄師 Kenshi Yonezu - KICK BACK を視聴しました', titleUrl: 'https://www.youtube.com/watch?v=M2cckDmNLMI', subtitles: [{ name: '米津玄師' }], time: new Date(t).toISOString() },
+    { header: 'YouTube', title: 'Watched cat compilation', titleUrl: 'https://www.youtube.com/watch?v=aaaaaaaaaaa', subtitles: [{ name: 'cats' }], time: new Date(t).toISOString() },
+    { header: 'YouTube', title: 'Watched Game trailer (Official Video)', titleUrl: 'https://www.youtube.com/watch?v=bbbbbbbbbbb', subtitles: [{ name: 'Studio' }], time: new Date(t).toISOString() },
+  ]));
+  const have = [{ title: 'KICK BACK', artist: '米津玄師', ts: t - 3600e3, ms: 1, count: 1, src: 'spotify' }];
+  assert.deepEqual(ytToResolve(add, have), ['M2cckDmNLMI', 'bbbbbbbbbbb']); // the cat video is never looked up
+  const got = settleYouTube(add, {
+    M2cckDmNLMI: { title: 'KICKBACK', artist: '米津玄師', type: 'MUSIC_VIDEO_TYPE_OMV' },
+    bbbbbbbbbbb: { title: 'Game trailer', artist: 'Studio', type: null },
+  });
+  assert.deepEqual(got.map(p => [p.title, p.artist, p.maybe]), [['KICKBACK', '米津玄師', undefined]]);
+  const c = buildChart(mergePlays(have, got), 'week', 20, t + 3600e3);
+  assert.deepEqual([c.entries.length, c.entries[0].plays, c.entries[0].by], [1, 2, { spotify: 1, youtube: 1 }]);
+  // offline: keep the title-based guess for music-looking rows, drop the rest
+  assert.deepEqual(settleYouTube(add, {}).map(p => p.vid), ['bbbbbbbbbbb']);
+});
+
+test('chorusFrom: finds the hot stretch, ignores the intro spike, clamps length', async () => {
+  const { chorusFrom } = await import('../server/innertube.js');
+  const heat = (fn, n = 100, len = 2.4) => Array.from({ length: n }, (_, i) => ({ start: i * len, len, v: fn(i) }));
+  assert.equal(chorusFrom(heat(() => 0.3, 10)), null);
+  // intro spike at 0, chorus between markers 50 and 62 (120s–151s)
+  const c = chorusFrom(heat(i => (i === 0 ? 1 : i >= 50 && i < 62 ? 0.8 : 0.3)));
+  assert.ok(c.start >= 116 && c.start <= 120 && c.end >= 148 && c.end <= 152, JSON.stringify(c));
+  const spike = chorusFrom(heat(i => (i === 40 ? 1 : 0.3))); // a lone spike still gets a full phrase
+  assert.ok(spike.end - spike.start >= 25, JSON.stringify(spike));
+  const flat = chorusFrom(heat(i => (i > 10 && i < 90 ? 0.9 : 0.3))); // never longer than 45s (+ lead-in)
+  assert.ok(flat.end - flat.start <= 47, JSON.stringify(flat));
+});
+
+test('pickVideos: official audio despite localised names; covers stay out', async () => {
+  const { pickVideos } = await import('../src/data.js');
+  const atv = (id, title, artists, pos) => ({ id, title, artists, type: 'MUSIC_VIDEO_TYPE_ATV', duration: 200, pos });
+  const res = [
+    atv('a', 'ブラインディング・ライツ', ['ザ・ウィークエンド', 'Blinding Lights'], 0),
+    atv('k', 'Blinding Lights (Karaoke Version)', ['ZZang KARAOKE'], 1),
+    atv('c', 'Blinding Lights', ['Someone Else', 'Covers'], 2),
+  ];
+  assert.deepEqual(pickVideos({ title: 'Blinding Lights', artist: 'The Weeknd' }, res).map(x => [x.id, x.kind]), [['a', 'AUDIO']]);
+  assert.deepEqual(pickVideos({ title: 'Seven (feat. Latto)', artist: 'Jung Kook' }, [atv('s', 'Seven - Explicit Ver.（feat. Latto）', ['정국 (Jung Kook)', 'Seven'], 3)]).map(x => x.id), ['s']);
+});
