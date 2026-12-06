@@ -160,6 +160,26 @@ function rank(plays) {
   return { entries: all, find };
 }
 
+// Apple Music and YouTube Music only expose a "recently played" list: newest first, no timestamps, and a song
+// that is played again jumps back to the top. New plays = the head of the list in front of the part that still
+// matches last time's order. Their times are unknown, so they are spread between the last sync and now.
+// First sync only records the list (nothing is known about when those songs were played).
+export function newSinceLast(prev, list, since, now) {
+  const ids = list.map(x => x.id);
+  if (!prev) return { plays: [], gap: false };
+  let k = 0;
+  for (; k < ids.length; k++) {
+    const head = ids.slice(0, k), rest = ids.slice(k);
+    const old = prev.filter(id => !head.includes(id));
+    if (rest.every((id, i) => i >= old.length || id === old[i])) break;
+  }
+  const step = (now - since) / Math.max(k, 1);
+  return {
+    plays: list.slice(0, k).map((x, i) => ({ ...x, ts: Math.round(now - (i + 0.5) * step) })),
+    gap: k === ids.length && k > 0, // the whole list is new: more may have been played than the list holds
+  };
+}
+
 // Rolling window ending now, compared with the window before it. If the newest play is older than the window
 // (only an old export loaded), end at that play instead and flag the chart as stale.
 export function buildChart(plays, period, size = 20, now = Date.now()) {

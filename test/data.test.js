@@ -82,3 +82,15 @@ test('chart window ends now when data is current, falls back and flags stale oth
   const old = buildChart([{ title: 'A', artist: 'X', ts: now - 100 * D, ms: 1, count: 1 }], 'week', 20, now);
   assert.equal(old.stale, true); assert.equal(old.entries.length, 1);
 });
+
+test('newSinceLast: finds new plays in a timestamp-less recent list, including replays', async () => {
+  const { newSinceLast } = await import('../src/data.js');
+  const L = ids => ids.map(id => ({ id }));
+  assert.deepEqual(newSinceLast(null, L(['a', 'b']), 0, 10).plays, []);                          // first sync: baseline only
+  assert.deepEqual(newSinceLast(['a', 'b', 'c'], L(['a', 'b', 'c']), 0, 10).plays, []);          // nothing new
+  assert.deepEqual(newSinceLast(['a', 'b', 'c'], L(['x', 'y', 'a', 'b']), 0, 10).plays.map(p => p.id), ['x', 'y']);
+  assert.deepEqual(newSinceLast(['a', 'b', 'c'], L(['c', 'a', 'b']), 0, 10).plays.map(p => p.id), ['c']); // replay moves to top
+  const r = newSinceLast(['a'], L(['x', 'y']), 0, 100);
+  assert.equal(r.gap, true);
+  assert.ok(r.plays.every(p => p.ts > 0 && p.ts < 100) && r.plays[0].ts > r.plays[1].ts);    // newest first, inside window
+});

@@ -10,18 +10,25 @@ npm run model    # Blender でレコード盤のモデル (public/vinyl.glb) を
 ```
 
 ## 最初に一度だけ: ログイン用のキー
-`.env.example` を `.env` にコピーして2つの値を入れ、`npm run dev` を起動し直します。これで画面はログインボタンを押すだけになります。
+`.env.example` を `.env` にコピーして、使うサービスの値だけ入れ、`npm run dev` を起動し直します。あとは画面のログインボタンを押すだけです。
 
-- **Spotify**: https://developer.spotify.com/dashboard でアプリを作成。Redirect URI に `http://127.0.0.1:5173/` を登録し、Web API にチェック。表示された Client ID を `VITE_SPOTIFY_CLIENT_ID` に。
-- **Last.fm**: https://www.last.fm/api/account/create で API キーを発行（その場で発行されます）。`VITE_LASTFM_API_KEY` に。
+| サービス | 必要なもの | 手順 |
+|---|---|---|
+| Spotify | 無料 | developer.spotify.com/dashboard でアプリを作成、Redirect URI に `http://127.0.0.1:5173/`、Client ID を `VITE_SPOTIFY_CLIENT_ID` に |
+| Apple Music | **有料の Apple Developer Program** | Keys で MusicKit を有効にした鍵 (.p8) を作り、`npm run apple:token -- AuthKey_XXXX.p8 <Team ID> <Key ID>` の出力を `.env` に。180日ごとに作り直し |
+| YouTube Music | 無料（Google Cloud） | YouTube Data API v3 を有効にし、OAuth クライアント（テレビと入力が限られたデバイス）の ID と secret を `YTMUSIC_CLIENT_ID` / `YTMUSIC_CLIENT_SECRET` に。`npm run yt:install` を一度実行 |
+| Last.fm（任意） | 無料 | last.fm/api/account/create で API キーを発行し `VITE_LASTFM_API_KEY` に |
+
+YouTube Music には公式の再生履歴 API がないため、非公式ライブラリ [ytmusicapi](https://github.com/sigma67/ytmusicapi) を使う小さな補助サーバー（`tools/ytmusic_server.py`）を `npm run dev` と一緒に起動します。YouTube 側の変更で動かなくなることがあり、利用規約上もグレーな使い方なので、自分のアカウントでの個人利用にとどめてください。
 
 ## 常に最新にする仕組み
-- 開いたとき、5分ごと、タブに戻ったとき、放送を始める直前に、前回の続きから再生を取り込みます。
-- **Spotify でログイン**: 直近の再生を取り込みます。Spotify が覚えているのは直近50曲だけなので、前回から50曲以上聴いていると取りこぼしが出ます（画面でお知らせします）。
-- **Last.fm のユーザー名をつなぐ**: Last.fm が24時間記録している全履歴を取り込みます。Apple Music や YouTube Music の再生も、Last.fm に記録（scrobble）していればここから入ります。
-  - Spotify: 設定 → アプリ → Last.fm と連携
-  - YouTube Music: ブラウザ拡張の Web Scrobbler
-  - Apple Music: Mac は Last.fm デスクトップアプリ、iPhone は scrobble 対応のアプリ
+- 開いたとき、5分ごと、タブに戻ったとき、放送を始める直前に、ログイン中の全サービスから前回の続きを取り込みます。
+- **Spotify**: 再生日時つきで直近50曲が取れます。
+- **Apple Music / YouTube Music**: 「最近再生した曲」の一覧しか取れず、再生日時がありません。前回の一覧と比べて新しく先頭に来た曲を「前回から今までに聴いた曲」として数え、時刻はその間に割り振ります。そのため:
+  - ログイン前の再生は取れません（過去の分はファイルで追加）。
+  - 前回から聴いた曲が一覧の長さ（Apple は最大50曲、YouTube は約200曲）を超えると取りこぼします。
+  - 前回の同期から次の同期までに同じ曲を何度聴いても1回になります。こまめに開いておくほど正確です。
+- **Last.fm**: 24時間記録しているので、アプリを閉じている間の再生も漏れません。Apple Music / YouTube Music も scrobble しておけば日時つきで入ります。
 - 同じ再生が複数の経路から届いても（例: Spotify と、その Last.fm 記録）、同じ曲が6分以内なら1回として数えます。
 - チャートは今日までの 7 日 / 30 日 / 365 日です。古いファイルしかない場合は、その最後の日までで集計します。
 

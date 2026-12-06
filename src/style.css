@@ -60,8 +60,15 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 .add input { position: absolute; opacity: 0; pointer-events: none; }
 .add small { font-size: 13px; color: rgba(255, 255, 255, 0.65); }
 .login { display: grid; gap: 12px; justify-items: start; margin-bottom: 8px; }
-.login .sp { background: var(--spotify); color: #000; font-weight: 800; padding: 10px 20px; }
-.login .sp:disabled { opacity: 0.4; cursor: not-allowed; }
+.logins { display: flex; flex-wrap: wrap; gap: 8px; }
+.logins button { font-weight: 800; padding: 10px 16px; font-size: 15px; }
+.logins button:disabled { opacity: 0.35; cursor: not-allowed; }
+.logins .sp { background: var(--spotify); color: #000; }
+.logins .am { background: var(--apple); color: #000; }
+.logins .yt { background: var(--youtube); color: #fff; }
+.code { background: #fff; color: var(--deep); padding: 10px 12px; }
+.code a { color: var(--studio); font-weight: 800; }
+.code b { font-size: 20px; letter-spacing: 0.08em; }
 .login form { display: grid; gap: 6px; font-size: 13px; color: rgba(255, 255, 255, 0.75); justify-self: stretch; }
 .login form div { display: flex; gap: 8px; }
 .login input { flex: 1; min-width: 0; background: rgba(255, 255, 255, 0.1); border: 2px solid transparent; color: #fff; font: inherit; font-size: 14px; padding: 8px 10px; }

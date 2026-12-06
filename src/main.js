@@ -1,8 +1,11 @@
 import '@fontsource-variable/archivo/wdth.css';
 import './style.css';
 import gsap from 'gsap';
-import { parseFile, buildChart, demoPlays, mergePlays } from './data.js';
-import { SPOTIFY_ID, LASTFM_KEY, spotifyLogin, spotifyLogout, spotifyToken, spotifyRecent, spotifyTop, lastfmFetch } from './sources.js';
+import { parseFile, buildChart, demoPlays, mergePlays, newSinceLast } from './data.js';
+import {
+  SPOTIFY_ID, LASTFM_KEY, APPLE_TOKEN, spotifyLogin, spotifyLogout, spotifyToken, spotifyRecent, spotifyTop, lastfmFetch,
+  appleLinked, appleLogin, appleLogout, appleRecent, ytStatus, ytLogin, ytLogout, ytRecent,
+} from './sources.js';
 import { createStage } from './stage.js';
 import { runShow } from './show.js';
 
@@ -31,6 +34,7 @@ const save = () => kv('readwrite', s => s.put(plays, 'plays')).then(() => '',
 
 const time = new Intl.DateTimeFormat('ja-JP', { hour: 'numeric', minute: '2-digit' });
 const auth = () => !!localStorage.getItem('sp_auth');
+let yts = await ytStatus(); // null when the YouTube Music helper isn't running
 
 function refresh(msg = status.textContent) {
   const by = plays.reduce((m, p) => { const s = p.src === 'spotify-api' ? 'spotify' : p.src; m[s] = (m[s] || 0) + p.count; return m; }, {});
@@ -41,19 +45,34 @@ function refresh(msg = status.textContent) {
   });
   const fm = localStorage.getItem('fm_user');
   $('spLogin').hidden = auth(); $('spOn').hidden = !auth();
+  $('amLogin').hidden = appleLinked(); $('amOn').hidden = !appleLinked();
+  $('ytLogin').hidden = !!yts?.linked; $('ytOn').hidden = !yts?.linked;
+  $('ytCode').hidden = !yts?.pending || yts.linked;
+  if (yts?.pending) { $('ytUrl').href = $('ytUrl').textContent = yts.pending.verification_url; $('ytUserCode').textContent = yts.pending.user_code; }
   $('fmForm').hidden = !!fm; $('fmOn').hidden = !fm;
   $('fmName').textContent = fm || '';
-  $('syncState').textContent = lastSync && (auth() || fm) ? `${time.format(lastSync)} に最新の再生を取り込みました。開いている間は5分ごとに更新します。` : '';
+  $('syncState').textContent = lastSync && linked() ? `${time.format(lastSync)} に最新の再生を取り込みました。開いている間は5分ごとに更新します。` : '';
   status.textContent = msg;
   $('clear').hidden = !plays.length;
+}
+
+const linked = () => auth() || appleLinked() || yts?.linked || !!localStorage.getItem('fm_user');
+
+// Apple Music / YouTube Music: diff the timestamp-less "recently played" list against last time's.
+function pullList(key, label, list, notes) {
+  const prev = JSON.parse(localStorage.getItem(key + '_prev') || 'null');
+  const r = newSinceLast(prev, list, +localStorage.getItem(key + '_since') || Date.now(), Date.now());
+  plays = mergePlays(plays, r.plays.map(({ id, played, ...p }) => p));
+  if (r.gap) notes.push(`${label}: 前回から聴いた曲が多く、一部を取り込めていない可能性があります。`);
+  localStorage.setItem(key + '_prev', JSON.stringify(list.map(x => x.id)));
+  localStorage.setItem(key + '_since', Date.now());
 }
 
 // Pull whatever was played since the last sync from every logged-in source.
 let syncing = null, lastSync = 0;
 function sync(force = false) {
   if (syncing) return syncing;
-  const linked = auth() || location.search.includes('code=') || localStorage.getItem('fm_user');
-  if (!linked) return Promise.resolve();
+  if (!linked() && !location.search.includes('code=')) return Promise.resolve();
   if (!force && Date.now() - lastSync < 60000) return Promise.resolve();
   syncing = (async () => {
     const notes = [];
@@ -67,6 +86,14 @@ function sync(force = false) {
         spTop = await spotifyTop(token).catch(() => spTop);
       }
     } catch (e) { notes.push(e.message); }
+    if (APPLE_TOKEN && appleLinked()) {
+      try { status.textContent = 'Apple Music から最新の再生を取り込んでいます'; pullList('am', 'Apple Music', await appleRecent(), notes); }
+      catch (e) { notes.push(e.message || 'Apple Music から取得できませんでした'); }
+    }
+    if (yts?.linked) {
+      try { status.textContent = 'YouTube Music から最新の再生を取り込んでいます'; pullList('yt', 'YouTube Music', await ytRecent(), notes); }
+      catch (e) { notes.push(e.message); }
+    }
     const fm = localStorage.getItem('fm_user');
     if (fm && LASTFM_KEY) {
       try {
@@ -101,6 +128,30 @@ $('spLogin').title = SPOTIFY_ID ? '' : '.env に VITE_SPOTIFY_CLIENT_ID を設�
 $('spLogin').onclick = () => spotifyLogin();
 $('spOut').onclick = () => { spotifyLogout(); spTop = null; refresh(''); };
 $('fmUser').disabled = !LASTFM_KEY;
+
+const FIRST = 'ここから先に聴いた曲を記録していきます。ログイン前の分はこのサービスから取得できないので、ファイルで追加してください。';
+$('amLogin').disabled = !APPLE_TOKEN;
+$('amLogin').title = APPLE_TOKEN ? '' : '.env に VITE_APPLE_DEVELOPER_TOKEN を設定すると使えます';
+$('amLogin').onclick = async () => {
+  try { await appleLogin(); await sync(true); refresh(FIRST); }
+  catch (e) { refresh(e.message || 'Apple Music にログインできませんでした'); }
+};
+$('amOut').onclick = async () => { await appleLogout(); refresh(''); };
+
+$('ytLogin').disabled = !yts?.configured;
+$('ytLogin').title = yts ? (yts.configured ? '' : '.env に YTMUSIC_CLIENT_ID と YTMUSIC_CLIENT_SECRET を設定すると使えます') : 'npm run yt:install を一度実行してから npm run dev を起動し直すと使えます';
+$('ytLogin').onclick = async () => {
+  try {
+    await ytLogin();
+    yts = await ytStatus(); refresh('');
+    // wait for the code to be entered on Google's page
+    const t = setInterval(async () => {
+      yts = await ytStatus();
+      if (yts?.linked || !yts?.pending) { clearInterval(t); if (yts?.linked) { await sync(true); refresh(FIRST); } else refresh('YouTube Music のログインが完了しませんでした。もう一度お試しください。'); }
+    }, 3000);
+  } catch (e) { refresh(e.message); }
+};
+$('ytOut').onclick = async () => { await ytLogout().catch(() => {}); yts = await ytStatus(); refresh(''); };
 $('fmForm').onsubmit = e => {
   e.preventDefault();
   const u = $('fmUser').value.trim();
@@ -112,7 +163,7 @@ $('fmForm').onsubmit = e => {
 $('fmOut').onclick = () => { localStorage.removeItem('fm_user'); localStorage.removeItem('fm_from'); refresh(''); };
 $('clear').onclick = async () => {
   plays = [];
-  localStorage.removeItem('sp_after'); localStorage.removeItem('fm_from'); // so the next sync refetches from scratch
+  ['sp_after', 'fm_from', 'am_prev', 'yt_prev'].forEach(k => localStorage.removeItem(k)); // next sync refetches from scratch
   refresh(await save());
 };
 

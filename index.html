@@ -25,14 +25,21 @@
     <section class="sources" aria-labelledby="live-h">
       <h2 id="live-h">ログインして集計</h2>
       <div class="login">
-        <button class="sp" id="spLogin">Spotify でログイン</button>
+        <div class="logins">
+          <button class="sp" id="spLogin">Spotify でログイン</button>
+          <button class="am" id="amLogin">Apple Music でログイン</button>
+          <button class="yt" id="ytLogin">YouTube Music でログイン</button>
+        </div>
         <p id="spOn" hidden>Spotify にログイン中 <button class="text quiet" id="spOut">ログアウト</button></p>
+        <p id="amOn" hidden>Apple Music にログイン中 <button class="text quiet" id="amOut">ログアウト</button></p>
+        <p id="ytOn" hidden>YouTube Music にログイン中 <button class="text quiet" id="ytOut">ログアウト</button></p>
+        <p id="ytCode" class="code" hidden><a id="ytUrl" target="_blank" rel="noopener"></a> を開いて、コード <b id="ytUserCode"></b> を入力してください。入力が終わると自動で進みます。</p>
         <form id="fmForm">
           <label for="fmUser">Last.fm のユーザー名</label>
           <div><input id="fmUser" autocomplete="username" spellcheck="false"><button type="submit">つなぐ</button></div>
         </form>
         <p id="fmOn" hidden>Last.fm の <b id="fmName"></b> とつながっています <button class="text quiet" id="fmOut">つなぐのをやめる</button></p>
-        <small>Apple Music と YouTube Music は、再生を Last.fm に記録（scrobble）しておくと自動で集計されます。</small>
+        <small>Last.fm は任意です。アプリを閉じている間の再生も漏れなく数えたいときにつないでください。</small>
         <p class="sync" id="syncState"></p>
       </div>
 

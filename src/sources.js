@@ -3,6 +3,7 @@
 
 export const SPOTIFY_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID || '';
 export const LASTFM_KEY = import.meta.env.VITE_LASTFM_API_KEY || '';
+export const APPLE_TOKEN = import.meta.env.VITE_APPLE_DEVELOPER_TOKEN || '';
 
 const REDIRECT = location.origin + location.pathname;
 const SCOPES = 'user-read-recently-played user-top-read';
@@ -105,6 +106,58 @@ export async function lastfmFetch(user, onProgress) {
     .map(t => ({ title: t.name, artist: t.artist['#text'], ts: +t.date.uts * 1000, ms: AVG_MS, count: 1, src: 'lastfm' }));
   localStorage.setItem('fm_from', Math.floor(plays.reduce((m, p) => Math.max(m, p.ts), from * 1000) / 1000));
   return plays;
+}
+
+// Apple Music via MusicKit on the Web (needs a developer token from a paid Apple Developer account).
+let musicKit = null;
+async function appleKit() {
+  if (musicKit) return musicKit;
+  if (!window.MusicKit) {
+    await new Promise((res, rej) => {
+      const sc = Object.assign(document.createElement('script'), { src: 'https://js-cdn.music.apple.com/musickit/v3/musickit.js', async: true });
+      document.addEventListener('musickitloaded', res, { once: true });
+      sc.onerror = () => rej(new Error('Apple Music のログイン部品を読み込めませんでした'));
+      document.head.append(sc);
+    });
+  }
+  musicKit = await MusicKit.configure({ developerToken: APPLE_TOKEN, app: { name: 'Heavy Rotation', build: '1' } });
+  return musicKit;
+}
+export const appleLinked = () => localStorage.getItem('am_linked') === '1';
+export async function appleLogin() { await (await appleKit()).authorize(); localStorage.setItem('am_linked', '1'); }
+export async function appleLogout() {
+  localStorage.removeItem('am_linked'); localStorage.removeItem('am_prev');
+  await (await appleKit()).unauthorize().catch(() => {});
+}
+// Up to 50 recently played songs, newest first, without play times.
+export async function appleRecent() {
+  const mk = await appleKit();
+  if (!mk.isAuthorized) { localStorage.removeItem('am_linked'); throw new Error('Apple Music のログインが切れました。もう一度ログインしてください。'); }
+  const out = [];
+  for (let offset = 0; offset < 50; offset += 10) { // 10 per page is within every documented limit
+    const { data } = await mk.api.music('/v1/me/recent/played/tracks', { limit: 10, offset, types: 'songs' });
+    out.push(...data.data);
+    if (data.data.length < 10) break;
+  }
+  return out.map(x => ({
+    id: x.id, title: x.attributes.name, artist: x.attributes.artistName, ms: x.attributes.durationInMillis || AVG_MS,
+    art: x.attributes.artwork?.url.replace('{w}', 600).replace('{h}', 600), count: 1, src: 'apple',
+  }));
+}
+
+// YouTube Music via the local helper (tools/ytmusic_server.py, proxied at /yt by Vite).
+async function yt(path, method = 'GET') {
+  const r = await fetch('/yt/' + path, { method }).catch(() => null);
+  const j = r && await r.json().catch(() => null); // Vite answers with a non-JSON error when the helper is down
+  if (!j) throw new Error('YouTube Music の補助サーバーが動いていません。npm run yt:install を一度実行してから npm run dev を起動し直してください。');
+  if (!r.ok) throw new Error(j.error);
+  return j;
+}
+export const ytStatus = () => yt('status').catch(() => null);
+export const ytLogin = () => yt('login', 'POST');
+export const ytLogout = () => { localStorage.removeItem('yt_prev'); return yt('logout', 'POST'); };
+export async function ytRecent() {
+  return (await yt('history')).map(x => ({ ...x, ms: x.ms || AVG_MS, count: 1, src: 'youtube' }));
 }
 
 const cache = JSON.parse(localStorage.getItem('itunes') || '{}');
