@@ -29,6 +29,8 @@ function kv(mode, op) {
 }
 let plays = await kv('readonly', s => s.get('plays')).catch(() => null) || [];
 let spTop = null, period = 'week';
+// once: the old merge dropped songs played on repeat; re-read ListenBrainz / Last.fm in full to get them back
+if (!localStorage.getItem('merge_v2')) { ['lb_from', 'fm_from'].forEach(k => localStorage.removeItem(k)); localStorage.setItem('merge_v2', '1'); }
 
 const save = () => kv('readwrite', s => s.put(plays, 'plays')).then(() => '',
   () => 'ブラウザに記録を保存できませんでした。今回は使えますが、次に開いたときはもう一度読み込んでください。');

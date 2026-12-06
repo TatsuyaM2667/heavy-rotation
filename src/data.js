@@ -159,9 +159,17 @@ const SRC = { 'spotify-api': 'spotify', demo: 'spotify' };
 // or Spotify + its Last.fm scrobble) with timestamps a song-length apart (end time vs start time),
 // so "same song within 6 minutes" counts as one listen. Repeats inside one batch are kept.
 export function mergePlays(have, add, tol = 6 * 60000) {
+  // each stored play absorbs at most one incoming play (the nearest in time): a song on repeat is several
+  // plays minutes apart, which a plain "any stored play within 6 min?" check collapsed into one
   const idx = new Map();
   for (const p of have) { const t = ident(p).t; (idx.get(t) || idx.set(t, []).get(t)).push(p.ts); }
-  const fresh = add.filter(p => !(idx.get(ident(p).t) || []).some(ts => Math.abs(ts - p.ts) < tol));
+  const fresh = [];
+  for (const p of add) {
+    const near = idx.get(ident(p).t) || [];
+    let j = -1;
+    near.forEach((ts, k) => { if (Math.abs(ts - p.ts) < tol && (j < 0 || Math.abs(ts - p.ts) < Math.abs(near[j] - p.ts))) j = k; });
+    if (j >= 0) near.splice(j, 1); else fresh.push(p);
+  }
   return have.concat(fresh);
 }
 

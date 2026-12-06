@@ -165,3 +165,18 @@ test('pickVideos: official audio despite localised names; covers stay out', asyn
   assert.deepEqual(pickVideos({ title: 'Blinding Lights', artist: 'The Weeknd' }, res).map(x => [x.id, x.kind]), [['a', 'AUDIO']]);
   assert.deepEqual(pickVideos({ title: 'Seven (feat. Latto)', artist: 'Jung Kook' }, [atv('s', 'Seven - Explicit Ver.（feat. Latto）', ['정국 (Jung Kook)', 'Seven'], 3)]).map(x => x.id), ['s']);
 });
+
+test('mergePlays keeps songs played on repeat across syncs, still dedupes one play seen twice', async () => {
+  const { mergePlays } = await import('../src/data.js');
+  const p = (ts, src = 'spotify') => ({ title: 'ただ君に晴れ', artist: 'ヨルシカ', ts, ms: 200000, count: 1, src });
+  const M = 60000;
+  // sync 1 saw the first play; sync 2 re-reads the overlap and brings the repeat 3.5 min later
+  let have = mergePlays([], [p(0)]);
+  have = mergePlays(have, [p(3.5 * M), p(0)]);
+  assert.equal(have.length, 2);
+  // the same two plays arriving again (another overlap re-read, or a second service with shifted stamps)
+  have = mergePlays(have, [p(3.5 * M + 20000, 'listenbrainz'), p(20000, 'listenbrainz')]);
+  assert.equal(have.length, 2);
+  // a third repeat is new
+  assert.equal(mergePlays(have, [p(7 * M), p(3.5 * M), p(0)]).length, 3);
+});
