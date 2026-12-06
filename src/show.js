@@ -188,9 +188,9 @@ export async function runShow({ chart, stage, root, onExit }) {
     let i = 0;
     const from = v => Math.max(0, startAt(v) - (st.revealed ? 0 : lead));
     st.at = () => startAt(list[i]);
-    // a candidate that hasn't started within 6s (stalled, or a pre-roll ad) is skipped like a blocked one
+    // a candidate that hasn't started within 9s (stalled, or a pre-roll ad) is skipped like a blocked one
     let watchdog = 0;
-    const arm = () => { clearTimeout(watchdog); watchdog = setTimeout(() => { if (my === seq && !scr.dataset.kind) next(); }, 6000); };
+    const arm = () => { clearTimeout(watchdog); watchdog = setTimeout(() => { if (my === seq && !scr.dataset.kind) next(); }, 9000); };
     const next = () => {
       if (++i < list.length) { arm(); return player?.loadVideoById({ videoId: list[i].id, startSeconds: from(list[i]) }); }
       st.failed = true; // nothing embeddable: the preview audio takes over (now, or at the cut)
