@@ -188,6 +188,15 @@ export async function runShow({ chart, stage, root, onExit }) {
     let i = 0;
     const from = v => Math.max(0, startAt(v) - (st.revealed ? 0 : lead));
     st.at = () => startAt(list[i]);
+    // a candidate that hasn't started within 6s (stalled, or a pre-roll ad) is skipped like a blocked one
+    let watchdog = 0;
+    const arm = () => { clearTimeout(watchdog); watchdog = setTimeout(() => { if (my === seq && !scr.dataset.kind) next(); }, 6000); };
+    const next = () => {
+      if (++i < list.length) { arm(); return player?.loadVideoById({ videoId: list[i].id, startSeconds: from(list[i]) }); }
+      st.failed = true; // nothing embeddable: the preview audio takes over (now, or at the cut)
+      if (st.revealed) onFail();
+    };
+    arm();
     player = new YT.Player(host.firstChild, {
       videoId: list[0].id, width: '100%', height: '100%',
       playerVars: { autoplay: 1, controls: 0, start: Math.floor(from(list[0])), rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1, fs: 0 },
@@ -203,7 +212,8 @@ export async function runShow({ chart, stage, root, onExit }) {
           if (my !== seq || ev.data !== YT.PlayerState.PLAYING || scr.dataset.kind) return;
           // search results carry YouTube Music's short title; the real one can say "Dance Practice" or "Live at …"
           const real = ev.target.getVideoData?.().title || '';
-          if (NOT_MV.test(real) && i + 1 < list.length) { i++; return ev.target.loadVideoById({ videoId: list[i].id, startSeconds: from(list[i]) }); }
+          if (NOT_MV.test(real) && i + 1 < list.length) return next();
+          clearTimeout(watchdog);
           // some browsers/embeds ignore `start` and play from 0:00: put it back on the chorus
           if (ev.target.getCurrentTime() < from(list[i]) - 3) ev.target.seekTo(from(list[i]), true);
           scr.dataset.kind = list[i].kind === 'MV' && LIVE.test(real) ? 'LIVE' : list[i].kind;
@@ -213,9 +223,7 @@ export async function runShow({ chart, stage, root, onExit }) {
         onError: ev => {
           if (my !== seq) return;
           if (ev.data === 101 || ev.data === 150) block(list[i].id);
-          if (++i < list.length) return ev.target.loadVideoById({ videoId: list[i].id, startSeconds: from(list[i]) });
-          st.failed = true; // nothing embeddable: the preview audio takes over (now, or at the cut)
-          if (st.revealed) onFail();
+          next();
         },
       },
     });
