@@ -155,12 +155,15 @@ export function createStage(canvas) {
         Object.assign(labelMat, { map: tex, roughness: 0.85, envMapIntensity: 0.3, needsUpdate: true });
         labelMat.color.set(0x999999); // keep the label under the bloom threshold so the artwork reads
       });
+      gsap.killTweensOf([vinyl.position, vinyl.rotation]); // a hide still running would set visible=false mid-entrance
       vinyl.visible = true;
       gsap.fromTo(vinyl.position, { x: 14, z: -10 }, { x: 3.2, z: -1, duration: 2.2, ease: 'expo.out' });
       gsap.fromTo(vinyl.rotation, { x: -1.2, y: 0.9 }, { x: -0.25, y: -0.35, duration: 2.2, ease: 'expo.out' });
     },
     pulse(v) { state.level = v; },
     hideVinyl() {
+      if (!vinyl.visible) return;
+      gsap.killTweensOf([vinyl.position, vinyl.rotation]);
       gsap.to(vinyl.position, { x: 16, duration: 0.8, ease: 'power3.in', onComplete: () => { vinyl.visible = false; } });
     },
   };

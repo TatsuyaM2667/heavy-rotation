@@ -384,20 +384,21 @@ export async function runShow({ chart, stage, root, onExit }) {
     .from('.finale li', { clipPath: 'inset(0 100% 0 0)', stagger: 0.035, duration: 0.6, ease: EASE }, '<0.2')
     .from('.finale-actions', { opacity: 0, duration: 0.6 });
 
+  // seeking skips the timeline's callbacks (incl. the scheduled hideVinyl after #1): put the vinyl away here
   const skip = () => {
-    stopAudio(); stopVideo();
+    stopAudio(); stopVideo(); stage.hideVinyl();
     const next = tl.nextLabel();
     if (next != null) tl.seek(next).play(); else tl.progress(1);
   };
   const onKey = ev => {
     if (ev.key === 'ArrowRight' || ev.key === ' ') { ev.preventDefault(); skip(); }
-    if (ev.key === 'Escape') { stopAudio(); stopVideo(); tl.progress(1); }
+    if (ev.key === 'Escape') { stopAudio(); stopVideo(); stage.hideVinyl(); tl.progress(1); }
   };
   addEventListener('keydown', onKey);
   q('.skip').onclick = skip;
   q('.mute').onclick = e => { muted = !muted; sfx.mute(muted); if (audio) audio.muted = muted; if (player?.mute && cur?.revealed) muted ? player.mute() : player.unMute(); e.currentTarget.textContent = muted ? '音を出す' : '音を消す'; };
-  q('.replay').onclick = () => { qa('.confetti i').forEach(i => i.remove()); tl.restart(); };
-  q('.exit').onclick = () => { stopAudio(); stopVideo(); viz.destroy(); gsap.ticker.remove(pulse); stage.pulse(0); removeEventListener('keydown', onKey); tl.kill(); onExit(); };
+  q('.replay').onclick = () => { qa('.confetti i').forEach(i => i.remove()); stage.hideVinyl(); tl.restart(); };
+  q('.exit').onclick = () => { stopAudio(); stopVideo(); stage.hideVinyl(); viz.destroy(); gsap.ticker.remove(pulse); stage.pulse(0); removeEventListener('keydown', onKey); tl.kill(); onExit(); };
 
   gsap.set(show, { autoAlpha: 1 });
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) tl.progress(1);
