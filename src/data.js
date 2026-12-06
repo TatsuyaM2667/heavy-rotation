@@ -160,6 +160,24 @@ function rank(plays) {
   return { entries: all, find };
 }
 
+// Picks what to play for a chart entry from YouTube search results, CDTV-style: the official MV first,
+// otherwise a live performance of the same song by the same artist. Covers/karaoke share the title but not
+// the artist, so both must match. Returns up to 5 in order (later ones are fallbacks if embedding is blocked).
+const LIVE = /live|ライブ|first take|tour|武道館|ドーム|fes/i;
+const NOT_MV = /practice|teaser|behind|making|reaction|lyric|歌詞|karaoke|カラオケ|cover|歌ってみた|instrumental|shorts/i;
+export function pickVideos(song, results) {
+  const t = normTitle(song.title, song.artist);
+  const arts = artistsOf(song.artist).map(x => x.toLowerCase().replace(/\s+/g, ''));
+  const byArtist = r => r.artists.some(a => arts.includes(a.normalize('NFKC').toLowerCase().replace(/\s+/g, '')));
+  const seen = new Set(), uniq = results.filter(r => r.id && !seen.has(r.id) && seen.add(r.id) && byArtist(r) && !NOT_MV.test(r.title));
+  // YouTube uploads are often titled "Artist 'Song' Official MV": also try the quoted part
+  const quoted = s => s.match(/['"「『‘“](.+?)['"」』’”]/)?.[1];
+  const same = s => normTitle(s, song.artist) === t || (quoted(s) != null && normTitle(quoted(s), song.artist) === t);
+  const mv = uniq.filter(r => r.type === 'MUSIC_VIDEO_TYPE_OMV' && !LIVE.test(r.title) && same(r.title));
+  const live = uniq.filter(r => LIVE.test(r.title) && normTitle(r.title.replace(LIVE, ''), song.artist).includes(t));
+  return [...mv.map(r => ({ ...r, kind: 'MV' })), ...live.map(r => ({ ...r, kind: 'LIVE' }))].slice(0, 5);
+}
+
 // Apple Music and YouTube Music only expose a "recently played" list: newest first, no timestamps, and a song
 // that is played again jumps back to the top. New plays = the head of the list in front of the part that still
 // matches last time's order. Their times are unknown, so they are spread between the last sync and now.

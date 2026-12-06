@@ -17,7 +17,8 @@ npm run model    # Blender でレコード盤のモデル (public/vinyl.glb) を
 | Spotify | 無料 | developer.spotify.com/dashboard でアプリを作成、Redirect URI に `http://127.0.0.1:5173/`、Client ID を `VITE_SPOTIFY_CLIENT_ID` に |
 | Apple Music | **有料の Apple Developer Program** | Keys で MusicKit を有効にした鍵 (.p8) を作り、`npm run apple:token -- AuthKey_XXXX.p8 <Team ID> <Key ID>` の出力を `.env` に。180日ごとに作り直し |
 | YouTube Music | 無料（Google Cloud） | YouTube Data API v3 を有効にし、OAuth クライアント（テレビと入力が限られたデバイス）の ID と secret を `YTMUSIC_CLIENT_ID` / `YTMUSIC_CLIENT_SECRET` に。`npm run yt:install` を一度実行 |
-| Last.fm（任意） | 無料 | last.fm/api/account/create で API キーを発行し `VITE_LASTFM_API_KEY` に |
+| ListenBrainz（任意） | 無料・キー不要 | listenbrainz.org でアカウントを作り、画面にユーザー名を入れるだけ |
+| Last.fm（任意） | **有料の Last.fm Pro** | API キーを `VITE_LASTFM_API_KEY` に。未設定なら画面に出しません |
 
 YouTube Music には公式の再生履歴 API がないため、非公式ライブラリ [ytmusicapi](https://github.com/sigma67/ytmusicapi) を使う小さな補助サーバー（`tools/ytmusic_server.py`）を `npm run dev` と一緒に起動します。YouTube 側の変更で動かなくなることがあり、利用規約上もグレーな使い方なので、自分のアカウントでの個人利用にとどめてください。
 
@@ -28,7 +29,8 @@ YouTube Music には公式の再生履歴 API がないため、非公式ライ�
   - ログイン前の再生は取れません（過去の分はファイルで追加）。
   - 前回から聴いた曲が一覧の長さ（Apple は最大50曲、YouTube は約200曲）を超えると取りこぼします。
   - 前回の同期から次の同期までに同じ曲を何度聴いても1回になります。こまめに開いておくほど正確です。
-- **Last.fm**: 24時間記録しているので、アプリを閉じている間の再生も漏れません。Apple Music / YouTube Music も scrobble しておけば日時つきで入ります。
+- **ListenBrainz**: 24時間記録しているので、アプリを閉じている間の再生も漏れません。どのアプリで聴いたかも記録されるので、Spotify / Apple Music / YouTube の回数にそのまま振り分けます（分からない分は「ListenBrainz」）。ListenBrainz の設定（Connect services）から Spotify や Last.fm の記録を取り込めます。
+- **Last.fm**: 同じく24時間記録しています。アプリを閉じている間の再生も漏れません。Apple Music / YouTube Music も scrobble しておけば日時つきで入ります。
 - 同じ再生が複数の経路から届いても（例: Spotify と、その Last.fm 記録）、同じ曲が6分以内なら1回として数えます。
 - チャートは今日までの 7 日 / 30 日 / 365 日です。古いファイルしかない場合は、その最後の日までで集計します。
 
@@ -40,6 +42,11 @@ YouTube Music には公式の再生履歴 API がないため、非公式ライ�
 | YouTube Music | Google Takeout で形式を JSON にして書き出し → `watch-history.json` |
 
 読み込んだ記録はブラウザの IndexedDB に残ります。
+
+## ランキング中の MV / ライブ映像
+各曲の発表中に、YouTube にある公式 MV を流します。MV がなければ同じアーティストのライブ映像を流します。カバー、歌ってみた、ダンス練習、歌詞動画は選びません。動画はサビあたり（MV は全体の約3割、ライブは約2割の位置）から始まります。
+- 動画の検索には YouTube Music の補助サーバー（`npm run yt:install` を一度実行）を使います。ログインやキーは不要です。補助サーバーがなければ、これまでどおりジャケットを表示します。
+- 大手レーベルの公式 MV の多くは、YouTube 以外での再生が禁止されています。その場合は次の候補を試し、全部だめならジャケット（上位3曲は試聴音源）に戻します。再生できなかった動画は覚えておき、次の放送からは候補から外します。
 
 ## ランキングの決め方
 - 全サービスの再生回数を合算します。Spotify は 30 秒以上の再生だけを数えます。

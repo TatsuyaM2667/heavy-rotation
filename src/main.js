@@ -3,7 +3,7 @@ import './style.css';
 import gsap from 'gsap';
 import { parseFile, buildChart, demoPlays, mergePlays, newSinceLast } from './data.js';
 import {
-  SPOTIFY_ID, LASTFM_KEY, APPLE_TOKEN, spotifyLogin, spotifyLogout, spotifyToken, spotifyRecent, spotifyTop, lastfmFetch,
+  SPOTIFY_ID, LASTFM_KEY, APPLE_TOKEN, spotifyLogin, spotifyLogout, spotifyToken, spotifyRecent, spotifyTop, lastfmFetch, listenbrainzFetch,
   appleLinked, appleLogin, appleLogout, appleRecent, ytStatus, ytLogin, ytLogout, ytRecent,
 } from './sources.js';
 import { createStage } from './stage.js';
@@ -51,12 +51,18 @@ function refresh(msg = status.textContent) {
   if (yts?.pending) { $('ytUrl').href = $('ytUrl').textContent = yts.pending.verification_url; $('ytUserCode').textContent = yts.pending.user_code; }
   $('fmForm').hidden = !!fm; $('fmOn').hidden = !fm;
   $('fmName').textContent = fm || '';
+  // Last.fm keys now need a paid Pro plan: only show it when one is configured (or already linked)
+  if (!LASTFM_KEY && !fm) $('fmForm').hidden = true;
+  $('fmNote').hidden = !LASTFM_KEY;
+  document.querySelector('li[data-src=lastfm]').hidden = !LASTFM_KEY && !by.lastfm;
+  const lb = localStorage.getItem('lb_user');
+  $('lbForm').hidden = !!lb; $('lbOn').hidden = !lb; $('lbName').textContent = lb || '';
   $('syncState').textContent = lastSync && linked() ? `${time.format(lastSync)} に最新の再生を取り込みました。開いている間は5分ごとに更新します。` : '';
   status.textContent = msg;
   $('clear').hidden = !plays.length;
 }
 
-const linked = () => auth() || appleLinked() || yts?.linked || !!localStorage.getItem('fm_user');
+const linked = () => auth() || appleLinked() || yts?.linked || !!localStorage.getItem('fm_user') || !!localStorage.getItem('lb_user');
 
 // Apple Music / YouTube Music: diff the timestamp-less "recently played" list against last time's.
 function pullList(key, label, list, notes) {
@@ -99,6 +105,13 @@ function sync(force = false) {
       try {
         status.textContent = 'Last.fm から最新の再生を取り込んでいます';
         plays = mergePlays(plays, await lastfmFetch(fm, (n, t) => { status.textContent = `Last.fm から取り込んでいます（${n} / ${t} ページ）`; }));
+      } catch (e) { notes.push(e.message); }
+    }
+    const lb = localStorage.getItem('lb_user');
+    if (lb) {
+      try {
+        status.textContent = 'ListenBrainz から最新の再生を取り込んでいます';
+        plays = mergePlays(plays, await listenbrainzFetch(lb, n => { status.textContent = `ListenBrainz から取り込んでいます（${n.toLocaleString()} 回分）`; }));
       } catch (e) { notes.push(e.message); }
     }
     lastSync = Date.now();
@@ -161,9 +174,18 @@ $('fmForm').onsubmit = e => {
   sync(true);
 };
 $('fmOut').onclick = () => { localStorage.removeItem('fm_user'); localStorage.removeItem('fm_from'); refresh(''); };
+$('lbForm').onsubmit = e => {
+  e.preventDefault();
+  const u = $('lbUser').value.trim();
+  if (!u) return;
+  if (u !== localStorage.getItem('lb_user')) localStorage.removeItem('lb_from');
+  localStorage.setItem('lb_user', u);
+  sync(true);
+};
+$('lbOut').onclick = () => { localStorage.removeItem('lb_user'); localStorage.removeItem('lb_from'); refresh(''); };
 $('clear').onclick = async () => {
   plays = [];
-  ['sp_after', 'fm_from', 'am_prev', 'yt_prev'].forEach(k => localStorage.removeItem(k)); // next sync refetches from scratch
+  ['sp_after', 'fm_from', 'lb_from', 'am_prev', 'yt_prev'].forEach(k => localStorage.removeItem(k)); // next sync refetches from scratch
   refresh(await save());
 };
 

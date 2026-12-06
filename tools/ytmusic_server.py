@@ -6,6 +6,7 @@ Needs YTMUSIC_CLIENT_ID / YTMUSIC_CLIENT_SECRET in .env (a Google Cloud OAuth cl
 "TVs and Limited Input devices" with YouTube Data API v3 enabled).
 """
 import json, os, threading, time
+from urllib.parse import parse_qs, urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -30,6 +31,16 @@ E = env()
 CREDS = (OAuthCredentials(E["YTMUSIC_CLIENT_ID"], E["YTMUSIC_CLIENT_SECRET"])
          if E.get("YTMUSIC_CLIENT_ID") and E.get("YTMUSIC_CLIENT_SECRET") else None)
 pending = {}  # the device code the user is currently entering, if any
+public = None  # unauthenticated client: video search needs no login or keys
+
+
+def search_videos(q):
+    global public
+    public = public or YTMusic(language="ja", location="JP")
+    return [{
+        "id": r.get("videoId"), "title": r.get("title") or "", "type": r.get("videoType"),
+        "artists": [a["name"] for a in r.get("artists") or []], "duration": r.get("duration_seconds") or 0,
+    } for r in public.search(q, filter="videos", limit=10) if r.get("videoId")]
 
 
 def poll(code):
@@ -67,6 +78,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        url = urlparse(self.path)
+        if url.path == "/yt/videos":
+            q = parse_qs(url.query).get("q", [""])[0].strip()
+            if not q:
+                return self.send(400, {"error": "q がありません"})
+            try:
+                return self.send(200, search_videos(q))
+            except Exception as e:
+                return self.send(502, {"error": f"YouTube で動画を検索できませんでした（{e}）"})
         if self.path == "/yt/status":
             return self.send(200, {
                 "configured": CREDS is not None, "linked": TOKEN.exists(),

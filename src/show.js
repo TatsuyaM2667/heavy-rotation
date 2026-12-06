@@ -1,6 +1,6 @@
 // The broadcast: one GSAP master timeline with a label per rank so skip = seek to next label.
 import gsap from 'gsap';
-import { lookup } from './sources.js';
+import { lookup, findVideos } from './sources.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const fmt = new Intl.DateTimeFormat('ja-JP', { year: 'numeric', month: 'long', day: 'numeric' });
@@ -34,14 +34,31 @@ function artColor(url) {
 }
 
 async function enrich(e) {
+  const videos = findVideos(e);
   if (!e.art || !e.preview) {
     const x = await lookup(e.title, e.artist);
     e.art ||= x?.art; e.preview = x?.preview;
   }
   e.color = (e.art && await artColor(e.art)) || hashColor(e.title);
+  e.videos = (await videos).filter(v => !blocked.has(v.id));
 }
 
-const SOURCES = { spotify: 'Spotify', apple: 'Apple Music', youtube: 'YouTube', lastfm: 'Last.fm' };
+// Labels often disable embedding on their official MVs (player error 101/150) and nothing in search results
+// says so in advance, so we learn it at playback and skip those IDs on later shows.
+const blocked = new Set(JSON.parse(localStorage.getItem('yt_blocked') || '[]'));
+const block = id => { blocked.add(id); localStorage.setItem('yt_blocked', JSON.stringify([...blocked])); };
+
+// YouTube IFrame API, loaded once on first use.
+let ytApi;
+const loadYT = () => ytApi ??= new Promise(res => {
+  if (window.YT?.Player) return res(window.YT);
+  window.onYouTubeIframeAPIReady = () => res(window.YT);
+  document.head.append(Object.assign(document.createElement('script'), { src: 'https://www.youtube.com/iframe_api' }));
+});
+// Start near the chorus rather than on the intro: MVs ~30% in, live clips ~20% in (after the MC/intro).
+const startAt = v => Math.round((v.duration || 0) * (v.kind === 'MV' ? 0.3 : 0.2));
+
+const SOURCES = { spotify: 'Spotify', apple: 'Apple Music', youtube: 'YouTube', lastfm: 'Last.fm', listenbrainz: 'ListenBrainz' };
 const srcBar = (by, cls = '') => {
   const parts = Object.entries(by || {}).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
   return parts.length ? `<div class="srcbar ${cls}" role="img" aria-label="${parts.map(([k, v]) => `${SOURCES[k] || k} ${v}回`).join('、')}">${parts.map(([k, v]) => `<i class="s-${k}" style="flex:${v}"></i>`).join('')}</div>` : '';
@@ -66,7 +83,7 @@ const artHtml = e => e.art
 const entryHtml = e => `
   <section class="entry ${e.rank <= 3 ? 'top' : ''}" style="--accent:${e.color}" aria-label="${e.rank}位 ${esc(e.title)} ${esc(e.artist)}">
     <div class="rank">${e.rank}</div>
-    <figure class="art">${artHtml(e)}<div class="art-shine"></div></figure>
+    <figure class="art${e.videos?.length ? ' wide' : ''}">${artHtml(e)}<div class="yt"></div><div class="art-shine"></div></figure>
     <div class="meta">
       ${moveHtml(e)}
       <div class="line"><h2>${esc(e.title)}</h2></div>
@@ -127,6 +144,40 @@ export async function runShow({ chart, stage, root, onExit }) {
   // Audio: 30s iTunes previews for the top 3
   let audio = null, muted = false;
   const stopAudio = () => { if (audio) { const a = audio; gsap.to(a, { volume: 0, duration: 0.6, onComplete: () => a.pause() }); audio = null; } };
+  // MV / live clip: plays inside the entry's frame; falls through the candidates when embedding is blocked
+  let player = null, seq = 0;
+  const stopVideo = () => {
+        seq++;
+    qa('.art.playing').forEach(f => f.classList.remove('playing'));
+    if (!player) return;
+    const p = player, o = { v: 80 };
+    player = null;
+    gsap.to(o, { v: 0, duration: 0.4, onUpdate: () => p.setVolume?.(o.v), onComplete: () => p.destroy?.() });
+  };
+  const playVideo = async (fig, list, fallback) => {
+    stopVideo();
+    const my = seq, YT = await loadYT();
+    if (my !== seq) return; // skipped while the API was loading
+    const host = fig.querySelector('.yt');
+    host.innerHTML = '<div></div>';
+    let i = 0;
+    player = new YT.Player(host.firstChild, {
+      videoId: list[0].id, width: '100%', height: '100%',
+      playerVars: { autoplay: 1, controls: 0, start: startAt(list[0]), rel: 0, playsinline: 1, iv_load_policy: 3, disablekb: 1, fs: 0 },
+      events: {
+        onReady: ev => { if (my !== seq) return; if (muted) ev.target.mute(); else ev.target.unMute(); ev.target.setVolume(80); ev.target.playVideo(); },
+        onStateChange: ev => { if (my === seq && ev.data === YT.PlayerState.PLAYING) { fig.dataset.kind = list[i].kind; fig.classList.add('playing'); } },
+        onError: ev => {
+          if (my !== seq) return;
+          if (ev.data === 101 || ev.data === 150) block(list[i].id);
+          if (++i < list.length) return ev.target.loadVideoById({ videoId: list[i].id, startSeconds: startAt(list[i]) });
+          fig.classList.remove('wide'); // nothing embeddable: back to the artwork (and preview audio for the top 3)
+          fallback();
+        },
+      },
+    });
+  };
+
   const playAudio = url => {
     stopAudio();
     if (!url) return;
@@ -151,7 +202,8 @@ export async function runShow({ chart, stage, root, onExit }) {
   entries.slice().reverse().forEach(e => {
     const el = qa('.entry')[e.rank - 1];
     const fast = e.rank > 10, top = e.rank <= 3;
-    const hold = fast ? 1.2 : top ? 6 : 2.4;
+    const vid = e.videos?.length > 0;
+    const hold = (fast ? 1.2 : top ? 6 : 2.4) + (vid ? (fast ? 1.2 : 2.2) : 0); // let the clip actually play
     const s = sel => el.querySelector(sel);
 
     if (e.rank === 3 && n >= 3) {
@@ -178,7 +230,9 @@ export async function runShow({ chart, stage, root, onExit }) {
     fx(() => {
       stage.setColor(e.color, fast ? 0.5 : 1.2);
       stage.burst(top ? 30 : fast ? 10 : 16);
-      if (top) { playAudio(e.preview); if (e.rank === 1) stage.showVinyl(e.art); }
+      const audio = () => top && playAudio(e.preview);
+      if (vid) playVideo(s('.art'), e.videos, audio); else audio();
+      if (e.rank === 1) stage.showVinyl(e.art);
     }, L + '+=0.01');
 
     tl.set(el, { autoAlpha: 1 }, L)
@@ -202,7 +256,7 @@ export async function runShow({ chart, stage, root, onExit }) {
 
     tl.to(el, { clipPath: 'inset(0 0 0 100%)', duration: 0.4, ease: 'power3.in' }, `${L}+=${0.9 + hold}`)
       .set(el, { autoAlpha: 0 });
-    if (top) fx(stopAudio, '<');
+    fx(() => { stopAudio(); stopVideo(); }, '<');
     if (e.rank === 1) fx(() => stage.hideVinyl(), '<');
   });
 
@@ -231,19 +285,19 @@ export async function runShow({ chart, stage, root, onExit }) {
     .from('.finale-actions', { opacity: 0, duration: 0.6 });
 
   const skip = () => {
-    stopAudio();
+    stopAudio(); stopVideo();
     const next = tl.nextLabel();
     if (next != null) tl.seek(next).play(); else tl.progress(1);
   };
   const onKey = ev => {
     if (ev.key === 'ArrowRight' || ev.key === ' ') { ev.preventDefault(); skip(); }
-    if (ev.key === 'Escape') { stopAudio(); tl.progress(1); }
+    if (ev.key === 'Escape') { stopAudio(); stopVideo(); tl.progress(1); }
   };
   addEventListener('keydown', onKey);
   q('.skip').onclick = skip;
-  q('.mute').onclick = e => { muted = !muted; if (audio) audio.muted = muted; e.currentTarget.textContent = muted ? '音を出す' : '音を消す'; };
+  q('.mute').onclick = e => { muted = !muted; if (audio) audio.muted = muted; if (player?.mute) muted ? player.mute() : player.unMute(); e.currentTarget.textContent = muted ? '音を出す' : '音を消す'; };
   q('.replay').onclick = () => { qa('.confetti i').forEach(i => i.remove()); tl.restart(); };
-  q('.exit').onclick = () => { stopAudio(); removeEventListener('keydown', onKey); tl.kill(); onExit(); };
+  q('.exit').onclick = () => { stopAudio(); stopVideo(); removeEventListener('keydown', onKey); tl.kill(); onExit(); };
 
   gsap.set(show, { autoAlpha: 1 });
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) tl.progress(1);

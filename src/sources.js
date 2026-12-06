@@ -1,3 +1,5 @@
+import { pickVideos, artistsOf } from './data.js';
+
 // Network sources: Spotify Web API (PKCE, no backend), Last.fm scrobbles, iTunes Search for artwork + previews.
 // Keys come from .env once (see .env.example) so the page itself only shows login buttons.
 
@@ -83,6 +85,29 @@ export async function spotifyTop(token) {
 
 // Last.fm: full scrobble history (all services that scrobble: Spotify, Apple Music, YouTube Music…),
 // incrementally from the last synced timestamp.
+// ListenBrainz: free, no API key, CORS open. Pages backwards from now (max_ts) until reaching the last sync.
+// Each listen says which app played it (music_service), so plays keep their real source, unlike Last.fm.
+const LB_SRC = { 'spotify.com': 'spotify', 'music.apple.com': 'apple', 'youtube.com': 'youtube', 'music.youtube.com': 'youtube' };
+export async function listenbrainzFetch(user, onProgress) {
+  const from = +localStorage.getItem('lb_from') || 0, plays = [];
+  for (let max = Math.floor(Date.now() / 1000) + 1; ;) {
+    const r = await fetch(`https://api.listenbrainz.org/1/user/${encodeURIComponent(user)}/listens?count=1000&max_ts=${max}`);
+    if (r.status === 404) throw new Error(`ListenBrainz に「${user}」というユーザーが見つかりません`);
+    if (r.status === 429) { await new Promise(res => setTimeout(res, 2000)); continue; }
+    if (!r.ok) throw new Error(`ListenBrainz から取得できませんでした（${r.status}）`);
+    const got = (await r.json()).payload.listens.filter(l => l.listened_at > from);
+    for (const { listened_at, track_metadata: t } of got) {
+      const info = t.additional_info || {};
+      plays.push({ title: t.track_name, artist: t.artist_name, ts: listened_at * 1000, ms: info.duration_ms || AVG_MS, count: 1, src: LB_SRC[info.music_service] || 'listenbrainz' });
+    }
+    onProgress?.(plays.length);
+    if (got.length < 1000) break;
+    max = got[got.length - 1].listened_at;
+  }
+  localStorage.setItem('lb_from', Math.floor(plays.reduce((m, p) => Math.max(m, p.ts), from * 1000) / 1000));
+  return plays;
+}
+
 export async function lastfmFetch(user, onProgress) {
   const from = +localStorage.getItem('fm_from') || 0;
   const page = async n => {
@@ -158,6 +183,21 @@ export const ytLogin = () => yt('login', 'POST');
 export const ytLogout = () => { localStorage.removeItem('yt_prev'); return yt('logout', 'POST'); };
 export async function ytRecent() {
   return (await yt('history')).map(x => ({ ...x, ms: x.ms || AVG_MS, count: 1, src: 'youtube' }));
+}
+
+// MV / live video for a chart entry, searched on YouTube through the local helper (no login or key needed).
+const vcache = JSON.parse(localStorage.getItem('yv') || '{}');
+export async function findVideos(song) {
+  const k = `${song.title}|${song.artist}`;
+  if (!(k in vcache)) {
+    const q = `${song.title} ${artistsOf(song.artist)[0] || ''}`;
+    const res = await Promise.all([q, q + ' live'].map(s =>
+      fetch('/yt/videos?q=' + encodeURIComponent(s)).then(r => (r.ok ? r.json() : null)).catch(() => null)));
+    if (res.every(r => r === null)) return []; // helper not running: don't cache, try again next show
+    vcache[k] = pickVideos(song, res.flat().filter(Boolean)).map(({ id, kind, duration }) => ({ id, kind, duration }));
+    localStorage.setItem('yv', JSON.stringify(vcache));
+  }
+  return vcache[k];
 }
 
 const cache = JSON.parse(localStorage.getItem('itunes') || '{}');

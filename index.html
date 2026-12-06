@@ -39,7 +39,13 @@
           <div><input id="fmUser" autocomplete="username" spellcheck="false"><button type="submit">つなぐ</button></div>
         </form>
         <p id="fmOn" hidden>Last.fm の <b id="fmName"></b> とつながっています <button class="text quiet" id="fmOut">つなぐのをやめる</button></p>
-        <small>Last.fm は任意です。アプリを閉じている間の再生も漏れなく数えたいときにつないでください。</small>
+        <form id="lbForm">
+          <label for="lbUser">ListenBrainz のユーザー名</label>
+          <div><input id="lbUser" autocomplete="username" spellcheck="false"><button type="submit">つなぐ</button></div>
+        </form>
+        <p id="lbOn" hidden>ListenBrainz の <b id="lbName"></b> とつながっています <button class="text quiet" id="lbOut">つなぐのをやめる</button></p>
+        <small>ListenBrainz（無料）は任意です。アプリを閉じている間の再生も漏れなく数えたいときにつないでください。</small>
+        <small id="fmNote" hidden>Last.fm は任意です。アプリを閉じている間の再生も漏れなく数えたいときにつないでください。</small>
         <p class="sync" id="syncState"></p>
       </div>
 
@@ -56,6 +62,10 @@
         <li data-src="youtube">
           <span class="swatch"></span><strong>YouTube Music</strong><output>なし</output>
           <small>Google Takeout で形式を JSON にして書き出し → watch-history.json</small>
+        </li>
+        <li data-src="listenbrainz">
+          <span class="swatch"></span><strong>ListenBrainz</strong><output>なし</output>
+          <small>どのアプリで聴いたか分からない再生（どのアプリか分かる分は各サービスに数えます）</small>
         </li>
         <li data-src="lastfm">
           <span class="swatch"></span><strong>Last.fm</strong><output>なし</output>
