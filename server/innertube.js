@@ -71,9 +71,19 @@ export async function chorus(id) {
 
 // Canonical song for a video ID, as YouTube Music files it: an MV or a live clip on the artist's channel
 // becomes { title: 'KICKBACK', artist: '米津玄師', type: 'MUSIC_VIDEO_TYPE_OMV' }.
+// Uses the watch-next queue: the `player` endpoint answers datacenter IPs (Cloudflare) without videoDetails.
 export async function resolve(id) {
-  const v = (await call('player', { videoId: id })).videoDetails;
-  return v ? { title: v.title, artist: v.author, type: v.musicVideoType || null } : null;
+  const j = await call('next', { videoId: id, isAudioOnly: true, enablePersistentPlaylistPanel: true });
+  const v = j.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs?.[0]
+    ?.tabRenderer?.content?.musicQueueRenderer?.content?.playlistPanelRenderer?.contents?.[0]?.playlistPanelVideoRenderer;
+  if (!v) return null;
+  const by = v.longBylineText?.runs || [];
+  const artists = by.filter(r => r.navigationEndpoint?.browseEndpoint?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType === 'MUSIC_PAGE_TYPE_ARTIST').map(r => r.text);
+  return {
+    title: (v.title?.runs || []).map(r => r.text).join(''),
+    artist: artists.join(', ') || by[0]?.text || '',
+    type: v.navigationEndpoint?.watchEndpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType || null,
+  };
 }
 
 // Artist photo: the wide header image of the artist's YouTube Music page (2880×1200).
