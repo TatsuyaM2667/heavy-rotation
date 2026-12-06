@@ -229,3 +229,6 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.lb-state { font-size: 12px; line-height: 1.6; opacity: 0.75; margin: 6px 0 0; }
+.lb-state.warn { color: #ffe500; opacity: 1; }

@@ -74,6 +74,12 @@ function refresh(msg = status.textContent) {
   $('lbForm').hidden = !!lb; $('lbOn').hidden = !lb; $('lbName').textContent = lb || '';
   $('syncState').textContent = lastSync && linked() ? `${time.format(lastSync)} に更新しました（新しい再生 ${lastAdded.toLocaleString()} 回）。開いている間は2分ごとに更新します。` : '';
   $('syncNow').hidden = !linked();
+  // say where a delay sits: has ListenBrainz got the play yet, and has this app taken in everything it has?
+  const lbHave = lbLatest && plays.some(p => p.ts === lbLatest);
+  $('lbState').textContent = !lbLatest ? '' : lbHave
+    ? `ListenBrainz に届いている最新の再生は ${ago(lbLatest)} のもので、ここまで全部取り込んでいます。それより後に聴いた曲は、まだ Spotify などから ListenBrainz に届いていません（届くまで数分〜数時間かかることがあります）。`
+    : `ListenBrainz には ${ago(lbLatest)} の再生まで届いていますが、まだ取り込めていません。「今すぐ全部更新」を押してください。`;
+  $('lbState').classList.toggle('warn', !!lbLatest && !lbHave);
   status.textContent = msg;
   $('clear').hidden = !plays.length;
 }
@@ -91,7 +97,7 @@ function pullList(key, label, list, notes) {
 }
 
 // Pull whatever was played since the last sync from every logged-in source.
-let syncing = null, lastSync = 0, lastAdded = 0;
+let syncing = null, lastSync = 0, lastAdded = 0, lbLatest = 0;
 // deep: the manual "update everything" button re-reads 30 days instead of 3 to catch very late scrobbles.
 function sync(force = false, deep = false) {
   if (syncing) return syncing;
@@ -132,6 +138,7 @@ function sync(force = false, deep = false) {
         const got = await listenbrainzFetch(lb, n => { status.textContent = `ListenBrainz から取り込んでいます（${n.toLocaleString()} 回分）`; }, overlap);
         plays = mergePlays(plays, got);
         notes.push(got.partial);
+        lbLatest = got.latest || lbLatest;
       } catch (e) { notes.push(e.message); }
     }
     lastSync = Date.now();

@@ -3,11 +3,12 @@ import { pickVideos, artistsOf } from './data.js';
 // Network sources: Spotify Web API (PKCE, no backend), Last.fm scrobbles, iTunes Search for artwork + previews.
 // Keys come from .env once (see .env.example) so the page itself only shows login buttons.
 
-export const SPOTIFY_ID = import.meta.env.VITE_SPOTIFY_CLIENT_ID || '';
-export const LASTFM_KEY = import.meta.env.VITE_LASTFM_API_KEY || '';
-export const APPLE_TOKEN = import.meta.env.VITE_APPLE_DEVELOPER_TOKEN || '';
+const env = import.meta.env || {}; // undefined under node (tests)
+export const SPOTIFY_ID = env.VITE_SPOTIFY_CLIENT_ID || '';
+export const LASTFM_KEY = env.VITE_LASTFM_API_KEY || '';
+export const APPLE_TOKEN = env.VITE_APPLE_DEVELOPER_TOKEN || '';
 
-const REDIRECT = location.origin + location.pathname;
+const REDIRECT = globalThis.location ? location.origin + location.pathname : '';
 const SCOPES = 'user-read-recently-played user-top-read';
 const AVG_MS = 210000;
 
@@ -122,7 +123,9 @@ export async function listenbrainzFetch(user, onProgress, overlapDays = 3) {
     }
     if (r.status === 404) throw new Error(`ListenBrainz に「${user}」というユーザーが見つかりません`);
     if (!r.ok) throw new Error(`ListenBrainz から取得できませんでした（${r.status}）`);
-    const got = (await r.json()).payload.listens.filter(l => l.listened_at > from);
+    const { payload } = await r.json();
+    plays.latest ??= (payload.latest_listen_ts || 0) * 1000; // newest listen ListenBrainz has: shows where a delay sits
+    const got = payload.listens.filter(l => l.listened_at > from);
     for (const { listened_at, track_metadata: t } of got) {
       const info = t.additional_info || {};
       plays.push({ title: t.track_name, artist: t.artist_name, ts: listened_at * 1000, ms: info.duration_ms || AVG_MS, count: 1, src: LB_SRC[info.music_service] || 'listenbrainz' });
