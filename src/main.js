@@ -59,9 +59,11 @@ function refresh(msg = status.textContent) {
     li.classList.toggle('on', !!n);
   });
   const fm = localStorage.getItem('fm_user');
-  $('spLogin').hidden = auth(); $('spOn').hidden = !auth();
-  $('amLogin').hidden = appleLinked(); $('amOn').hidden = !appleLinked();
-  $('ytLogin').hidden = !!yts?.linked; $('ytOn').hidden = !yts?.linked;
+  // a login that can't work here (no API key on this deploy, no local YouTube helper) isn't shown at all:
+  // a greyed-out button only read as "broken"
+  $('spLogin').hidden = auth() || !SPOTIFY_ID; $('spOn').hidden = !auth();
+  $('amLogin').hidden = appleLinked() || !APPLE_TOKEN; $('amOn').hidden = !appleLinked();
+  $('ytLogin').hidden = !!yts?.linked || !yts?.configured; $('ytOn').hidden = !yts?.linked;
   $('ytCode').hidden = !yts?.pending || yts.linked;
   if (yts?.pending) { $('ytUrl').href = $('ytUrl').textContent = yts.pending.verification_url; $('ytUserCode').textContent = yts.pending.user_code; }
   $('fmForm').hidden = !!fm; $('fmOn').hidden = !fm;
