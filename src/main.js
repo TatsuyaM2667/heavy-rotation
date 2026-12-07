@@ -1,7 +1,7 @@
 import '@fontsource-variable/archivo/wdth.css';
 import './style.css';
 import gsap from 'gsap';
-import { parseFile, buildChart, demoPlays, mergePlays, newSinceLast, ytToResolve, settleYouTube } from './data.js';
+import { parseFile, buildChart, demoPlays, mergePlays, newSinceLast, ytToResolve, settleYouTube, nicoPlays } from './data.js';
 import {
   SPOTIFY_ID, LASTFM_KEY, APPLE_TOKEN, spotifyLogin, spotifyLogout, spotifyToken, spotifyRecent, spotifyTop, lastfmFetch, listenbrainzFetch, resolveVideos,
   appleLinked, appleLogin, appleLogout, appleRecent, ytStatus, ytLogin, ytLogout, ytRecent,
@@ -151,10 +151,30 @@ function sync(force = false, deep = false) {
   return syncing;
 }
 
+// niconico: the watch history can only be read on nicovideo.jp while logged in (nvapi allows only its own
+// pages), so a bookmarklet reads it there and hands it over by postMessage, or as a file if this tab can't be reached.
+async function importNico(items) {
+  const r = nicoPlays(items, JSON.parse(localStorage.getItem('nico_seen') || '{}'));
+  const before = plays.length;
+  plays = mergePlays(plays, r.plays);
+  localStorage.setItem('nico_seen', JSON.stringify(r.seen));
+  refresh([`ニコニコの視聴履歴から ${(plays.length - before).toLocaleString()} 回分を取り込みました。`, await save()].filter(Boolean).join('\n'));
+}
+addEventListener('message', e => {
+  if (!/^https:\/\/([a-z0-9-]+\.)*nicovideo\.jp$/.test(e.origin) || e.data?.type !== 'nico-history' || !Array.isArray(e.data.items)) return;
+  importNico(e.data.items);
+});
+opener?.postMessage('hr-ready', '*'); // the bookmarklet waits for this before sending the history
+{
+  const app = JSON.stringify(location.origin);
+  $('nicoLink').href = 'javascript:' + encodeURIComponent(`(async()=>{if(!/nicovideo\.jp$/.test(location.hostname)){alert('ニコニコ動画（nicovideo.jp）のページを開いてから押してください');return}const H={'X-Frontend-Id':'6','X-Frontend-Version':'0'},items=[];for(let p=1;p<=10;p++){const r=await fetch('https://nvapi.nicovideo.jp/v2/users/me/watch/history?page='+p+'&pageSize=100',{credentials:'include',headers:H});if(!r.ok){alert('視聴履歴を読めませんでした（'+r.status+'）。ニコニコにログインしているか確かめてください');return}const x=(await r.json()).data?.items||[];items.push(...x);if(x.length<100)break}const app=${app},w=open(app+'/');let sent=false;addEventListener('message',e=>{if(e.origin===app&&e.data==='hr-ready'&&!sent){sent=true;w.postMessage({type:'nico-history',items},app)}});setTimeout(()=>{if(sent)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(items)],{type:'application/json'}));a.download='niconico-history.json';a.click();alert('Heavy Rotation に直接渡せなかったので niconico-history.json を保存しました。Heavy Rotation の画面にドロップしてください')},10000)})()`);
+}
+
 async function importFiles(files) {
   const errs = [];
   for (const f of files) {
     try {
+      if (f.name.startsWith('niconico-history')) { await importNico(JSON.parse(await f.text())); continue; }
       let add = parseFile(f.name, await f.text());
       // YouTube history: turn MV / live / audio uploads into plays of the song itself, drop non-music videos
       const ids = ytToResolve(add, plays);
@@ -233,7 +253,7 @@ $('syncNow').onclick = async e => {
 };
 $('clear').onclick = async () => {
   plays = [];
-  ['sp_after', 'fm_from', 'lb_from', 'am_prev', 'yt_prev'].forEach(k => localStorage.removeItem(k)); // next sync refetches from scratch
+  ['sp_after', 'fm_from', 'lb_from', 'am_prev', 'yt_prev', 'nico_seen'].forEach(k => localStorage.removeItem(k)); // next sync refetches from scratch
   refresh(await save());
 };
 

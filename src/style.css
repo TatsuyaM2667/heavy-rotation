@@ -12,6 +12,7 @@
   --youtube: #ff3b30;
   --lastfm: #c8c8d8;
   --listenbrainz: #eb743b;
+  --niconico: #b8b8c0;
   --type: 'Archivo Variable', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', 'Yu Gothic', sans-serif;
   --narrow: 'wdth' 62, 'wght' 900;
   --wide: 'wdth' 125, 'wght' 900;
@@ -53,6 +54,8 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 [data-src="youtube"] { --c: var(--youtube); }
 [data-src="lastfm"] { --c: var(--lastfm); }
 [data-src="listenbrainz"] { --c: var(--listenbrainz); }
+[data-src="niconico"] { --c: var(--niconico); }
+.nico-link { color: var(--signal); font-weight: 700; }
 .sources strong { font-size: 18px; }
 .sources output { font-variant-numeric: tabular-nums; font-weight: 700; color: rgba(255, 255, 255, 0.55); }
 .sources li.on output { color: #fff; }
@@ -159,7 +162,7 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 
 .srcbar { display: flex; gap: 2px; width: min(360px, 100%); height: 8px; }
 .srcbar i { display: block; height: 100%; }
-.s-spotify { --c: var(--spotify); } .s-apple { --c: var(--apple); } .s-youtube { --c: var(--youtube); } .s-lastfm { --c: var(--lastfm); } .s-listenbrainz { --c: var(--listenbrainz); }
+.s-spotify { --c: var(--spotify); } .s-apple { --c: var(--apple); } .s-youtube { --c: var(--youtube); } .s-lastfm { --c: var(--lastfm); } .s-listenbrainz { --c: var(--listenbrainz); } .s-niconico { --c: var(--niconico); }
 .srcbar i { background: var(--c); }
 .legend { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; color: rgba(255, 255, 255, 0.85); }
 .legend li::before { content: ''; display: inline-block; width: 10px; height: 10px; background: var(--c); margin-right: 6px; }

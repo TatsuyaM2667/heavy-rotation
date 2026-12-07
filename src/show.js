@@ -55,7 +55,7 @@ const loadYT = () => ytApi ??= new Promise(res => {
 const startAt = v => v.chorus?.start ?? Math.round((v.duration || 0) * 0.3);
 const clipLen = v => Math.min(30, v.chorus ? v.chorus.end - v.chorus.start : 25);
 
-const SOURCES = { spotify: 'Spotify', apple: 'Apple Music', youtube: 'YouTube', lastfm: 'Last.fm', listenbrainz: 'ListenBrainz' };
+const SOURCES = { spotify: 'Spotify', apple: 'Apple Music', youtube: 'YouTube', lastfm: 'Last.fm', listenbrainz: 'ListenBrainz', niconico: 'ニコニコ' };
 const srcBar = (by, cls = '') => {
   const parts = Object.entries(by || {}).filter(([, v]) => v).sort((a, b) => b[1] - a[1]);
   return parts.length ? `<div class="srcbar ${cls}" role="img" aria-label="${parts.map(([k, v]) => `${SOURCES[k] || k} ${v}回`).join('、')}">${parts.map(([k, v]) => `<i class="s-${k}" style="flex:${v}"></i>`).join('')}</div>` : '';

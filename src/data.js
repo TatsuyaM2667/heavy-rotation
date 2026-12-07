@@ -323,3 +323,28 @@ export function dominantColor(d) {
   const k = bins.reduce((a, x) => (x.w > a.w ? x : a));
   return `rgb(${(k.r / k.w) | 0},${(k.g / k.w) | 0},${(k.b / k.w) | 0})`;
 }
+
+// niconico watch history (nvapi v2, read on nicovideo.jp by the bookmarklet): one row per video with the last
+// view time and the user's running view count. Plays = how much that count grew since the last import; a first
+// import only knows the last view happened, so it counts one there (older views have no date to chart them by).
+export function nicoPlays(items, seen = {}) {
+  const plays = [], next = { ...seen };
+  for (const it of items) {
+    const v = it.video || it, last = Date.parse(it.lastViewedAt || ''), views = Math.max(1, +it.views || 1);
+    if (!v.id || !v.title || !last) continue;
+    const n = v.id in seen ? views - seen[v.id] : 1, ms = (v.duration || 210) * 1000;
+    next[v.id] = views;
+    for (let k = 0; k < Math.min(n, 50); k++) plays.push({ title: nicoTitle(v.title, v.owner?.name), artist: v.owner?.name || '', ts: last - k * ms, ms, count: 1, src: 'niconico' });
+  }
+  return { plays, seen: next };
+}
+
+// "【初音ミク】曲名【オリジナル】", "曲名 / ボカロP feat. 初音ミク", "ボカロP - 曲名" → "曲名"
+export function nicoTitle(t, owner = '') {
+  let s = (t || '').normalize('NFKC');
+  const q = s.match(/「(.+?)」|『(.+?)』/);
+  if (q) s = q[1] || q[2];
+  s = s.replace(/【[^】]*】|\[[^\]]*\]/g, ' ').replace(/\s+[/／]\s+.*$/, '').replace(/\s*(feat|ft)\..*$/i, '').trim();
+  if (owner && s.toLowerCase().startsWith(owner.toLowerCase() + ' - ')) s = s.slice(owner.length + 3);
+  return s.trim() || t;
+}

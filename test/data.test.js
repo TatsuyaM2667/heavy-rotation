@@ -192,3 +192,17 @@ test('stage light follows the colour a cover reads as', async () => {
   // black-and-white cover: white light
   assert.equal(dominantColor(new Uint8ClampedArray([...px(500, [10, 10, 10]), ...px(500, [240, 240, 240])])), '#e8e8ee');
 });
+
+test('niconico watch history: first import counts the last view, later imports count new views', async () => {
+  const { nicoPlays, nicoTitle } = await import('../src/data.js');
+  assert.equal(nicoTitle('【初音ミク】ヴァンパイア【オリジナル】', 'DECO*27'), 'ヴァンパイア');
+  assert.equal(nicoTitle('神っぽいな / ピノキオピー feat. 初音ミク', 'ピノキオピー'), '神っぽいな');
+  assert.equal(nicoTitle('DECO*27 - ヴァンパイア feat. 初音ミク', 'DECO*27'), 'ヴァンパイア');
+  const row = (views, at) => ({ lastViewedAt: at, views, video: { id: 'sm1', title: '【初音ミク】ヴァンパイア【オリジナル】', duration: 180, owner: { name: 'DECO*27' } } });
+  const a = nicoPlays([row(12, '2026-12-06T20:00:00+09:00')]);
+  assert.equal(a.plays.length, 1);
+  assert.deepEqual([a.plays[0].title, a.plays[0].artist, a.plays[0].src], ['ヴァンパイア', 'DECO*27', 'niconico']);
+  const b = nicoPlays([row(15, '2026-12-07T12:00:00+09:00')], a.seen);
+  assert.equal(b.plays.length, 3);
+  assert.equal(nicoPlays([row(15, '2026-12-07T12:00:00+09:00')], b.seen).plays.length, 0);
+});
