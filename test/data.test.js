@@ -126,16 +126,18 @@ test('youtube history: MVs (even untagged ones on the artist channel) become son
     { header: 'YouTube', title: 'Watched Game trailer (Official Video)', titleUrl: 'https://www.youtube.com/watch?v=bbbbbbbbbbb', subtitles: [{ name: 'Studio' }], time: new Date(t).toISOString() },
   ]));
   const have = [{ title: 'KICK BACK', artist: '米津玄師', ts: t - 3600e3, ms: 1, count: 1, src: 'spotify' }];
-  assert.deepEqual(ytToResolve(add, have), ['M2cckDmNLMI', 'bbbbbbbbbbb']); // the cat video is never looked up
+  assert.deepEqual(ytToResolve(add), ['M2cckDmNLMI', 'aaaaaaaaaaa', 'bbbbbbbbbbb']); // every video is looked up (cached by ID)
   const got = settleYouTube(add, {
     M2cckDmNLMI: { title: 'KICKBACK', artist: '米津玄師', type: 'MUSIC_VIDEO_TYPE_OMV' },
+    aaaaaaaaaaa: { title: 'cat compilation', artist: 'cats', type: 'MUSIC_VIDEO_TYPE_UGC' },
     bbbbbbbbbbb: { title: 'Game trailer', artist: 'Studio', type: null },
-  });
+  }, have);
   assert.deepEqual(got.map(p => [p.title, p.artist, p.maybe]), [['KICKBACK', '米津玄師', undefined]]);
   const c = buildChart(mergePlays(have, got), 'week', 20, t + 3600e3);
   assert.deepEqual([c.entries.length, c.entries[0].plays, c.entries[0].by], [1, 2, { spotify: 1, youtube: 1 }]);
-  // offline: keep the title-based guess for music-looking rows, drop the rest
-  assert.deepEqual(settleYouTube(add, {}).map(p => p.vid), ['bbbbbbbbbbb']);
+  // offline: keep the title-based guess for music-looking rows, drop the rest (a trailer is never a song)
+  assert.deepEqual(settleYouTube(add, {}).map(p => p.vid), []);
+  assert.deepEqual(settleYouTube([{ ...add[0], maybe: false }], {}).map(p => p.vid), ['M2cckDmNLMI']);
 });
 
 test('chorusFrom: finds the hot stretch, ignores the intro spike, clamps length', async () => {
@@ -240,4 +242,35 @@ test('YouTube watch-history.html (Takeout default) reads like the JSON export', 
     ['オリイト', 'tayori', 'abcdefghijk', true],
   ]);
   assert.equal(p[0].ts, Date.parse('2026-11-12T02:52:42+09:00'));
+});
+
+test('youtube history: artist-channel MVs and live videos count, shorts / covers / talk do not', async () => {
+  const { settleYouTube, songTitle } = await import('../src/data.js');
+  const t = Date.UTC(2026, 10, 1), U = 'MUSIC_VIDEO_TYPE_UGC', O = 'MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC';
+  const row = (vid, title, artist) => ({ title, artist, vid, ts: t, ms: 1, count: 1, src: 'youtube', maybe: true });
+  const add = [
+    row('a1', 'amazarashi『さよならごっこ』MV', 'amazarashi Official YouTube Channel'),
+    row('a2', 'amazarashi 未来になれなかったあの夜に', 'amazarashi Official YouTube Channel'),
+    row('a3', 'amazarashi LIVE TOUR 2022 ロストボーイズ より「火種」 2023.0705 Release.', 'amazarashi Official YouTube Channel'),
+    row('k1', "神聖かまってちゃん - イマドキの子 2019.8.4 Net Generation '19", 'たけうちんぐ'),
+    row('k2', '神聖かまってちゃん「ロックンロールは鳴り止まないっ」short', 'かまってチャンネル【公式】'),
+    row('k3', '神聖かまってちゃん ガチギレ名言集 #shorts', 'の子かまってちゃん [切り抜き]'),
+    row('y1', '忘れてください (ヨルシカ) ／ 宵-Yoi Cover', '宵-Yoi'),
+    row('x1', '【ゆっくり解説】国民の60%が失われた地獄の戦争', '戦いのヒストリア'),
+    row('b1', '米津玄師 Kenshi Yonezu - BOW AND ARROW', 'Kenshi Yonezu 米津玄師'),
+  ];
+  const meta = { a1: { type: O }, a2: { type: O }, a3: { type: O }, k1: { type: U }, k2: { type: O }, k3: { type: U }, y1: { type: U }, x1: { type: U },
+    b1: { title: 'BOW AND ARROW', artist: '米津玄師', type: 'MUSIC_VIDEO_TYPE_OMV' } };
+  const have = ['amazarashi', '神聖かまってちゃん', 'ヨルシカ'].map(artist => ({ title: 'x', artist, ts: t, ms: 1, count: 1, src: 'spotify' }));
+  assert.deepEqual(settleYouTube(add, meta, have).map(p => [p.vid, p.title, p.artist]), [
+    ['a1', 'さよならごっこ', 'amazarashi'], ['a2', '未来になれなかったあの夜に', 'amazarashi'], ['a3', '火種', 'amazarashi'],
+    ['k1', 'イマドキの子', '神聖かまってちゃん'], ['b1', 'BOW AND ARROW', '米津玄師'],
+  ]);
+  assert.equal(songTitle('amazarashiとどめを刺して', 'amazarashi'), 'とどめを刺して');
+});
+
+test('songTitle: a 『』 inside 【】 is the tour, not the song', async () => {
+  const { songTitle } = await import('../src/data.js');
+  assert.equal(songTitle('sumika / Starting Over 【『sumika Film #15』 sumika Live Tour 2024「FLYDAY CIRCUS」2024.4.21 at ぴあアリーナMM】', 'sumika'), 'Starting Over');
+  assert.equal(songTitle('【MV】『テレパス』', 'ヨルシカ'), 'テレパス');
 });

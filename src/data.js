@@ -94,20 +94,64 @@ function parseYouTube(rows) {
 // ytToResolve picks the IDs worth looking up: everything that looks like music, plus other videos whose channel
 // is an artist you already listen to (an MV on the artist's own channel rarely says "MV" in its title).
 const SONG_TYPES = new Set(['MUSIC_VIDEO_TYPE_OMV', 'MUSIC_VIDEO_TYPE_ATV']);
-export function ytToResolve(add, have = []) {
-  const known = new Set();
-  for (const p of [...have, ...add]) if (!p.maybe) for (const a of artistsOf(p.artist)) known.add(a.toLowerCase());
-  return [...new Set(add.filter(p => p.vid && (!p.maybe || known.has(p.artist.toLowerCase()))).map(p => p.vid))];
+// Look every watched video up: titles alone miss MVs that don't say "MV" (米津玄師 - BOW AND ARROW).
+// The lookups are cached by ID, so only videos new since the last import cost anything.
+export function ytToResolve(add) {
+  return [...new Set(add.filter(p => p.vid).map(p => p.vid))];
 }
-export function settleYouTube(add, meta) {
+
+// Not a listen to a song: shorts and teasers are snippets, the rest isn't the song (covers are someone else's).
+const NOT_SONG = /#?shorts?\b|teaser|trailer|予告|告知|発売|販売|見学|メイキング|making|behind|切り抜き|解説|interview|インタビュー|reaction|cover|カバー|歌ってみた|弾いてみた|叩いてみた|踊ってみた|karaoke|カラオケ|practice|digest|ダイジェスト|名言|まとめ|メドレー|medley|ピアノアレンジ|piano (cover|arrange)|\[ピアノ\]|生誕|突破|ありがとう|雑談|配信/i;
+const MARKED = /「.+」|『.+』|\s[-–]\s|official|music video|\bm\/?v\b|live|ライブ/i;
+const squash = s => s.normalize('NFKC').toLowerCase().replace(/[\s・.]/g, '');
+
+// YouTube plays → song plays. `meta` maps video ID → { title, artist, type } as YouTube Music files it.
+// - official MV / audio (OMV, ATV): the canonical song
+// - anything else that names an artist you listen to (their channel's MVs and live videos are filed as
+//   "official source" or plain uploads): the song name taken from the title
+// - played in YouTube Music: kept as is
+export function settleYouTube(add, meta, have = []) {
+  const known = new Map(); // squashed name → display name
+  const learn = a => { for (const x of artistsOf(a)) if (squash(x).length > 1) known.set(squash(x), x); };
+  for (const p of have) if (p.src !== 'youtube') learn(p.artist);
+  for (const m of Object.values(meta)) if (m && SONG_TYPES.has(m.type)) learn(m.artist);
+  const names = [...known.keys()].sort((x, y) => y.length - x.length); // longest first
   const out = [];
   for (const { maybe, ytm, ...p } of add) {
     const m = p.vid && meta[p.vid];
-    if (m && SONG_TYPES.has(m.type)) out.push({ ...p, title: m.title, artist: m.artist }); // official MV / audio / live upload
-    else if (m) { if (ytm) out.push(p); } // not a music video: count it only if it was played in YouTube Music
-    else if (!maybe) out.push(p); // couldn't look it up: keep the old title-based guess
+    if (m && SONG_TYPES.has(m.type)) {
+      // a few canonical titles are still the video's ("ヨルシカ - 左右盲（OFFICIAL VIDEO）")
+      out.push({ ...p, title: /official|「|『|【/i.test(m.title) ? songTitle(m.title, m.artist) || m.title : m.title, artist: m.artist });
+      continue;
+    }
+    if (NOT_SONG.test(p.title)) continue;
+    if (ytm) { out.push({ ...p, title: songTitle(p.title, p.artist) || p.title }); continue; }
+    if (!m && maybe) continue; // couldn't look it up and doesn't look like music
+    const official = m?.type === 'MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC'; // uploaded by the artist's own channel
+    if (m && !official && !MARKED.test(p.title)) continue;
+    const where = squash(p.title + ' ' + p.artist), k = names.find(n => where.includes(n));
+    const artist = k ? known.get(k) : !m && p.artist.replace(/\s*(official|公式).*$|【公式】|\s*\/.*$/gi, '').trim(); // unresolved music-looking: its channel
+    const title = artist && songTitle(p.title, artist);
+    if (title && title.length <= 40) out.push({ ...p, title, artist });
   }
   return out;
+}
+
+// The song name inside a video title: "amazarashi『さよならごっこ』MV", "神聖かまってちゃん - イマドキの子 2019.8.4 ...",
+// "【初音ミク】ヴァンパイア【オリジナル】", "神っぽいな / ピノキオピー feat. 初音ミク" → the song.
+export function songTitle(t, artist = '') {
+  let s = (t || '').normalize('NFKC').replace(/【[^】]*】/g, ' '); // 【MV】【Live at ...『tour』】: never the song
+  const q = s.match(/「(.+?)」|『(.+?)』/);
+  if (q) return (q[1] || q[2]).trim();
+  s = s.replace(/\[[^\]]*\]|#\S+/g, ' ')
+    .replace(/[(（][^)）]*(official|music video|mv|live|lyric|audio|ver\.|remaster)[^)）]*[)）]/gi, ' ').trim();
+  const a = (artist || '').normalize('NFKC');
+  for (const name of [a, ...artistsOf(a)]) {
+    if (name && s.toLowerCase().startsWith(name.toLowerCase())) { s = s.slice(name.length).replace(/^\s*[-–:：/|｜]?\s*/, ''); break; }
+  }
+  return s.replace(/\s+[/／|｜]\s+.*$/, '').replace(/\s*(feat|ft)\..*$/i, '')
+    .replace(/\s+(official|music video|m\/?v|lyric video|full|live|ライブ)\b.*$/i, '').replace(/(live\s*)?tour\b.*$/i, '')
+    .replace(/\s+\d{4}[./]\d{1,2}([./]\d{1,2})?.*$/, '').trim();
 }
 
 // Apple "Apple Music - Play History Daily Tracks.csv" or "Apple Music Play Activity.csv"
@@ -422,12 +466,4 @@ export function nicoPlays(items, seen = {}) {
   return { plays, seen: next };
 }
 
-// "【初音ミク】曲名【オリジナル】", "曲名 / ボカロP feat. 初音ミク", "ボカロP - 曲名" → "曲名"
-export function nicoTitle(t, owner = '') {
-  let s = (t || '').normalize('NFKC');
-  const q = s.match(/「(.+?)」|『(.+?)』/);
-  if (q) s = q[1] || q[2];
-  s = s.replace(/【[^】]*】|\[[^\]]*\]/g, ' ').replace(/\s+[/／]\s+.*$/, '').replace(/\s*(feat|ft)\..*$/i, '').trim();
-  if (owner && s.toLowerCase().startsWith(owner.toLowerCase() + ' - ')) s = s.slice(owner.length + 3);
-  return s.trim() || t;
-}
+export const nicoTitle = (t, owner) => songTitle(t, owner) || t;

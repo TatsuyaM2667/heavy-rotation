@@ -252,11 +252,21 @@ export async function artistPhoto(name) {
 // Video ID → canonical song (see settleYouTube in data.js). 40 IDs per request, 4 requests at a time.
 export async function resolveVideos(ids, known = {}, onProgress) {
   const todo = ids.filter(id => !(id in known)), meta = { ...known };
-  const chunks = Array.from({ length: Math.ceil(todo.length / 40) }, (_, i) => todo.slice(i * 40, i * 40 + 40));
-  for (let i = 0; i < chunks.length; i += 4) {
-    const got = await Promise.all(chunks.slice(i, i + 4).map(c => getJson('/yt/resolve?ids=' + c.join(','))));
-    for (const g of got) for (const [id, m] of Object.entries(g || {})) if (m) meta[id] = m; // failed lookups retry next import
-    onProgress?.(Math.min((i + 4) * 40, todo.length), todo.length);
+  let left = todo, done = 0;
+  // a whole batch fails now and then when YouTube is busy (a full history is ~400 batches): retry those rounds
+  for (let round = 0; left.length && round < 4; round++) {
+    if (round) await new Promise(r => setTimeout(r, 3000 * round));
+    const chunks = Array.from({ length: Math.ceil(left.length / 40) }, (_, i) => left.slice(i * 40, i * 40 + 40)), failed = [];
+    for (let i = 0; i < chunks.length; i += 4) {
+      const part = chunks.slice(i, i + 4), got = await Promise.all(part.map(c => getJson('/yt/resolve?ids=' + c.join(','))));
+      got.forEach((g, k) => {
+        if (!g) { failed.push(...part[k]); return; }
+        for (const [id, m] of Object.entries(g)) if (m) meta[id] = m; // null = no such video: looked up again next import
+        done += part[k].length;
+      });
+      onProgress?.(done, todo.length);
+    }
+    left = failed;
   }
   return meta;
 }
