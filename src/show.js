@@ -1,7 +1,7 @@
 // The broadcast: one GSAP master timeline with a label per rank so skip = seek to next label.
 import gsap from 'gsap';
 import { lookup, findVideos, artistPhoto } from './sources.js';
-import { artistsOf, LIVE, NOT_MV } from './data.js';
+import { artistsOf, LIVE, NOT_MV, dominantColor } from './data.js';
 import { createViz, detectBpm } from './viz.js';
 import { sfx } from './sfx.js';
 
@@ -18,18 +18,10 @@ function artColor(url) {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
-      const c = document.createElement('canvas'); c.width = c.height = 16;
+      const N = 32, c = document.createElement('canvas'); c.width = c.height = N;
       const g = c.getContext('2d', { willReadFrequently: true });
-      g.drawImage(img, 0, 0, 16, 16);
-      const d = g.getImageData(0, 0, 16, 16).data;
-      let r = 0, gg = 0, b = 0, w = 0;
-      for (let i = 0; i < d.length; i += 4) {
-        const k = Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]) + 8;
-        r += d[i] * k; gg += d[i + 1] * k; b += d[i + 2] * k; w += k;
-      }
-      const m = Math.max(r, gg, b) / w || 1;
-      if ((Math.max(r, gg, b) - Math.min(r, gg, b)) / w / m < 0.25) return res(null); // greyscale art would white out the stage
-      res(`rgb(${(r / w / m * 255) | 0},${(gg / w / m * 255) | 0},${(b / w / m * 255) | 0})`);
+      g.drawImage(img, 0, 0, N, N);
+      res(dominantColor(g.getImageData(0, 0, N, N).data));
     };
     img.onerror = () => res(null);
     img.src = url;
@@ -61,7 +53,7 @@ const loadYT = () => ytApi ??= new Promise(res => {
 });
 // Each candidate carries its chorus window (YouTube "most replayed" heatmap, see server/innertube.js)
 const startAt = v => v.chorus?.start ?? Math.round((v.duration || 0) * 0.3);
-const clipLen = v => (v.chorus ? v.chorus.end - v.chorus.start : 30);
+const clipLen = v => Math.min(30, v.chorus ? v.chorus.end - v.chorus.start : 25);
 
 const SOURCES = { spotify: 'Spotify', apple: 'Apple Music', youtube: 'YouTube', lastfm: 'Last.fm', listenbrainz: 'ListenBrainz' };
 const srcBar = (by, cls = '') => {
@@ -274,8 +266,8 @@ export async function runShow({ chart, stage, root, onExit }) {
     const card = s('.card'), scr = s('.screen');
     const vid = e.videos?.length > 0;
     // every song plays its whole chorus on the big screen (+1.5s slack for the player); the preview is 30s
-    const clip = vid ? clipLen(e.videos[0]) : e.preview ? 29.5 : 0;
-    const hold = Math.max(fast ? 1.2 : top ? 6 : 2.4, clip + 1.5);
+    const clip = vid ? clipLen(e.videos[0]) : e.preview ? 25 : 0; // the chorus only
+    const hold = Math.max(fast ? 1.2 : top ? 6 : 2.4, clip + 0.5);
 
     if (e.rank === 3 && n >= 3) {
       tl.addLabel('top3');

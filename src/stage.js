@@ -141,7 +141,7 @@ export function createStage(canvas) {
     setColor(css, d = 1.2) {
       const c = new THREE.Color(css), hsl = {};
       c.getHSL(hsl); // additive beams + bloom white out pale colours, so keep it deep and saturated
-      c.setHSL(hsl.h, Math.max(hsl.s, 0.55), Math.min(hsl.l, 0.45));
+      c.setHSL(hsl.h, hsl.s < 0.15 ? hsl.s : Math.max(hsl.s, 0.55), Math.min(hsl.l, 0.45)); // grey stays grey (white light)
       gsap.to(accent, { r: c.r, g: c.g, b: c.b, duration: d, ease: 'power2.out' });
     },
     burst(power = 14) {

@@ -218,8 +218,8 @@ export async function ytRecent() {
 
 // MV / live clip / official audio for a chart entry, each with its chorus window, via functions/yt/ (no key).
 const getJson = url => fetch(url).then(r => (r.ok ? r.json() : undefined)).catch(() => undefined); // undefined = unreachable, null = not found
-localStorage.removeItem('yv2'); // chorus windows from the old picker could start at 0:00
-const vcache = JSON.parse(localStorage.getItem('yv3') || '{}');
+['yv2', 'yv3'].forEach(k => localStorage.removeItem(k)); // older chorus windows: from 0:00 / up to 45s
+const vcache = JSON.parse(localStorage.getItem('yv4') || '{}');
 export async function findVideos(song) {
   const k = `${song.title}|${song.artist}`;
   if (!(k in vcache)) {
@@ -228,10 +228,10 @@ export async function findVideos(song) {
       getJson(`/yt/videos?type=${type}&q=${encodeURIComponent(s)}`)));
     if (res.every(r => r === undefined)) return []; // search unavailable: don't cache, try again next show
     const list = pickVideos(song, res.flat().filter(Boolean)).map(({ id, kind, duration }) => ({ id, kind, duration }));
-    const ch = list.length ? await getJson('/yt/chorus?v=2&ids=' + list.map(v => v.id).join(',')) /* v: bust day-long HTTP caches of old windows */ || {} : {};
+    const ch = list.length ? await getJson('/yt/chorus?v=3&ids=' + list.map(v => v.id).join(',')) /* v: bust day-long HTTP caches of old windows */ || {} : {};
     // no heatmap (new or niche upload): guess the first chorus at ~30% for 30s
     vcache[k] = list.map(v => ({ ...v, chorus: ch[v.id] || { start: Math.max(25, Math.round(v.duration * 0.3)), end: Math.max(25, Math.round(v.duration * 0.3)) + 30 } }));
-    localStorage.setItem('yv3', JSON.stringify(vcache));
+    localStorage.setItem('yv4', JSON.stringify(vcache));
   }
   return vcache[k];
 }

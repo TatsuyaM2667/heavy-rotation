@@ -59,7 +59,7 @@ export function chorusFrom(markers) {
   let start = markers[l].start, end = markers[r].start + markers[r].len;
   const mid = (markers[peak].start + markers[peak].start + markers[peak].len) / 2;
   if (end - start < 20) { start = Math.max(markers[lo].start, mid - 12.5); end = start + 25; } // a lone spike: give it a full phrase
-  if (end - start > 45) { start = Math.max(start, mid - 22.5); end = start + 45; }
+  if (end - start > 30) { start = Math.max(start, mid - 15); end = start + 30; } // the chorus, not the whole second half
   start = Math.max(0, start - 1.5); // lead-in so the first word isn't clipped
   return { start: Math.round(start * 10) / 10, end: Math.round(end * 10) / 10 };
 }

@@ -305,3 +305,21 @@ export function demoPlays(now = Date.now(), seed = 7) {
   }
   return out;
 }
+
+// The colour the cover reads as: the hue that covers the most of it (weighted by how vivid each pixel is),
+// averaged within that hue only. A plain average turned red + blue covers into a purple neither has.
+export function dominantColor(d) {
+  const bins = Array.from({ length: 12 }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+  let vivid = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2], max = Math.max(r, g, b), min = Math.min(r, g, b), s = max ? (max - min) / max : 0;
+    if (s < 0.2 || max < 40) continue; // greys, whites and near-black don't vote
+    let h = max === r ? (g - b) / (max - min) : max === g ? 2 + (b - r) / (max - min) : 4 + (r - g) / (max - min);
+    h = ((h * 60) + 360) % 360;
+    const w = s * (max / 255), k = bins[Math.floor(h / 30)];
+    k.w += w; k.r += r * w; k.g += g * w; k.b += b * w; vivid++;
+  }
+  if (vivid < d.length / 4 * 0.06) return '#e8e8ee'; // black-and-white cover: white light, not a made-up colour
+  const k = bins.reduce((a, x) => (x.w > a.w ? x : a));
+  return `rgb(${(k.r / k.w) | 0},${(k.g / k.w) | 0},${(k.b / k.w) | 0})`;
+}

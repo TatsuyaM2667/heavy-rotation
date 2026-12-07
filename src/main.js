@@ -136,7 +136,9 @@ function sync(force = false, deep = false) {
       try {
         status.textContent = 'ListenBrainz から最新の再生を取り込んでいます';
         const got = await listenbrainzFetch(lb, n => { status.textContent = `ListenBrainz から取り込んでいます（${n.toLocaleString()} 回分）`; }, overlap);
-        plays = mergePlays(plays, got);
+        // one play can sit on ListenBrainz twice (its Spotify importer + rescrobbled from the browser): merging the
+        // plays with a known service first lets the unlabelled copy be recognised as the same listen
+        plays = mergePlays(mergePlays(plays, got.filter(p => p.src !== 'listenbrainz')), got.filter(p => p.src === 'listenbrainz'));
         notes.push(got.partial);
         lbLatest = got.latest || lbLatest;
       } catch (e) { notes.push(e.message); }

@@ -147,8 +147,8 @@ test('chorusFrom: finds the hot stretch, ignores the intro spike, clamps length'
   assert.ok(c.start >= 116 && c.start <= 120 && c.end >= 148 && c.end <= 152, JSON.stringify(c));
   const spike = chorusFrom(heat(i => (i === 40 ? 1 : 0.3))); // a lone spike still gets a full phrase
   assert.ok(spike.end - spike.start >= 25, JSON.stringify(spike));
-  const flat = chorusFrom(heat(i => (i > 10 && i < 90 ? 0.9 : 0.3))); // never longer than 45s (+ lead-in)
-  assert.ok(flat.end - flat.start <= 47, JSON.stringify(flat));
+  const flat = chorusFrom(heat(i => (i > 10 && i < 90 ? 0.9 : 0.3))); // never longer than 30s (+ lead-in)
+  assert.ok(flat.end - flat.start <= 32, JSON.stringify(flat));
   // new upload: the whole intro is hot and decays; the real chorus at 60–85s must still win over the opening
   const fresh = chorusFrom(heat(i => (i < 12 ? 1 - i * 0.04 : i >= 25 && i < 36 ? 0.7 : 0.35)));
   assert.ok(fresh.start >= 55 && fresh.start <= 61, JSON.stringify(fresh));
@@ -179,4 +179,16 @@ test('mergePlays keeps songs played on repeat across syncs, still dedupes one pl
   assert.equal(have.length, 2);
   // a third repeat is new
   assert.equal(mergePlays(have, [p(7 * M), p(3.5 * M), p(0)]).length, 3);
+});
+
+test('stage light follows the colour a cover reads as', async () => {
+  const { dominantColor } = await import('../src/data.js');
+  const px = (n, rgb) => Array.from({ length: n }, () => [...rgb, 255]).flat();
+  const hue = c => { const [r, g, b] = c.match(/\d+/g).map(Number); return r > g && r > b ? 'red' : b > r && b > g ? 'blue' : 'other'; };
+  // mostly red with some blue: red, never the purple a plain average gives
+  assert.equal(hue(dominantColor(new Uint8ClampedArray([...px(600, [200, 30, 40]), ...px(400, [30, 40, 200])]))), 'red');
+  // a vivid accent on a mostly white cover still sets the colour
+  assert.equal(hue(dominantColor(new Uint8ClampedArray([...px(800, [245, 245, 245]), ...px(200, [20, 60, 220])]))), 'blue');
+  // black-and-white cover: white light
+  assert.equal(dominantColor(new Uint8ClampedArray([...px(500, [10, 10, 10]), ...px(500, [240, 240, 240])])), '#e8e8ee');
 });
