@@ -126,7 +126,7 @@ test('youtube history: MVs (even untagged ones on the artist channel) become son
     { header: 'YouTube', title: 'Watched Game trailer (Official Video)', titleUrl: 'https://www.youtube.com/watch?v=bbbbbbbbbbb', subtitles: [{ name: 'Studio' }], time: new Date(t).toISOString() },
   ]));
   const have = [{ title: 'KICK BACK', artist: '米津玄師', ts: t - 3600e3, ms: 1, count: 1, src: 'spotify' }];
-  assert.deepEqual(ytToResolve(add), ['M2cckDmNLMI', 'aaaaaaaaaaa', 'bbbbbbbbbbb']); // every video is looked up (cached by ID)
+  assert.deepEqual(ytToResolve(add, have), ['M2cckDmNLMI', 'bbbbbbbbbbb']); // the cat video is never looked up; the untagged MV is
   const got = settleYouTube(add, {
     M2cckDmNLMI: { title: 'KICKBACK', artist: '米津玄師', type: 'MUSIC_VIDEO_TYPE_OMV' },
     aaaaaaaaaaa: { title: 'cat compilation', artist: 'cats', type: 'MUSIC_VIDEO_TYPE_UGC' },

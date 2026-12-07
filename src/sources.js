@@ -217,7 +217,8 @@ export async function ytRecent() {
 }
 
 // MV / live clip / official audio for a chart entry, each with its chorus window, via functions/yt/ (no key).
-const getJson = url => fetch(url).then(r => (r.ok ? r.json() : undefined)).catch(() => undefined); // undefined = unreachable, null = not found
+// undefined = unreachable / stalled (30s), null = not found
+const getJson = url => fetch(url, { signal: AbortSignal.timeout(30000) }).then(r => (r.ok ? r.json() : undefined)).catch(() => undefined);
 ['yv2', 'yv3'].forEach(k => localStorage.removeItem(k)); // older chorus windows: from 0:00 / up to 45s
 const vcache = JSON.parse(localStorage.getItem('yv4') || '{}');
 export async function findVideos(song) {

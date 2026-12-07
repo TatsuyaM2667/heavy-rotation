@@ -94,10 +94,16 @@ function parseYouTube(rows) {
 // ytToResolve picks the IDs worth looking up: everything that looks like music, plus other videos whose channel
 // is an artist you already listen to (an MV on the artist's own channel rarely says "MV" in its title).
 const SONG_TYPES = new Set(['MUSIC_VIDEO_TYPE_OMV', 'MUSIC_VIDEO_TYPE_ATV']);
-// Look every watched video up: titles alone miss MVs that don't say "MV" (米津玄師 - BOW AND ARROW).
-// The lookups are cached by ID, so only videos new since the last import cost anything.
-export function ytToResolve(add) {
-  return [...new Set(add.filter(p => p.vid).map(p => p.vid))];
+// Which watched videos to look up. Not all: a full history is ~15,000 videos, mostly not music, and YouTube
+// throttles that many lookups. Anything that could be a song: music-looking, from an official / artist channel,
+// or titled like one ("米津玄師 - BOW AND ARROW", 「」, live). Lookups are cached by ID.
+const SONGISH = /「.+」|『.+』|\s[-–]\s|\s[/／]\s|official|公式|\bm\/?v\b|music|live|ライブ|feat\.|歌|topic$|vevo$/i;
+export function ytToResolve(add, have = []) {
+  const known = new Set();
+  for (const p of [...have, ...add]) if (!p.maybe) for (const a of artistsOf(p.artist)) if (a.length > 1) known.add(squash(a));
+  const knownList = [...known];
+  return [...new Set(add.filter(p => p.vid && (!p.maybe || SONGISH.test(p.title) || SONGISH.test(p.artist)
+    || knownList.some(a => squash(p.title + p.artist).includes(a)))).map(p => p.vid))];
 }
 
 // Not a listen to a song: shorts and teasers are snippets, the rest isn't the song (covers are someone else's).

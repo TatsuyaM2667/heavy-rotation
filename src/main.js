@@ -180,7 +180,7 @@ async function importFiles(files) {
       if (f.name.startsWith('niconico-history')) { await importNico(JSON.parse(await f.text())); continue; }
       let add = parseFile(f.name, await f.text());
       // YouTube history: turn MV / live / audio uploads into plays of the song itself, drop non-music videos
-      const ids = ytToResolve(add);
+      const ids = ytToResolve(add, plays);
       let meta = {};
       if (ids.length) {
         const known = await kv('readonly', s => s.get('ytmeta')).catch(() => null) || {};
