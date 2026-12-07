@@ -42,8 +42,12 @@ button { font: inherit; color: inherit; cursor: pointer; background: none; borde
 .periods label:has(:checked) { color: #fff; border-color: var(--signal); }
 .periods label:has(:focus-visible) { outline: 3px solid var(--signal); outline-offset: 4px; }
 .periods input { position: absolute; opacity: 0; pointer-events: none; }
+.kinds { flex-wrap: wrap; row-gap: 10px; }
+.kinds label { font-size: 22px; }
+#artistPick { font: inherit; font-size: 15px; font-weight: 700; color: #fff; background: var(--panel); border: 1px solid rgba(255, 255, 255, 0.3); padding: 6px 10px; max-width: 16em; }
+#artistPick[hidden] { display: none; }
 
-.sources { grid-column: 2; grid-row: 1 / 5; align-self: start; background: var(--panel); padding: 32px; display: grid; gap: 20px; }
+.sources { grid-column: 2; grid-row: 1 / 6; align-self: start; background: var(--panel); padding: 32px; display: grid; gap: 20px; }
 .sources h2 { font-size: 21px; font-weight: 800; }
 .sources ul { list-style: none; padding: 0; display: grid; gap: 18px; }
 .sources li { display: grid; grid-template-columns: 12px 1fr auto; column-gap: 12px; align-items: baseline; }

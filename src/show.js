@@ -81,7 +81,7 @@ const tease = (e, span) => e.plays == null ? ''
   : `<p class="card-tease"><span class="t-move">${e.move === 'new' ? '初登場' : e.last ? `前回 ${e.last}位` : ''}</span><span class="t-plays">${span}に <b data-count="${e.plays}">0</b> 回</span></p>`;
 
 const entryHtml = (e, span) => `
-  <section class="entry ${e.rank <= 3 ? 'top' : ''}" style="--accent:${e.color}" aria-label="${e.rank}位 ${esc(e.title)} ${esc(e.artist)}">
+  <section class="entry ${e.rank <= 3 ? 'top' : ''}" style="--accent:${e.color}" aria-label="${e.rank}位 ${esc(e.head ?? e.title)} ${esc(e.sub ?? e.artist)}">
     <div class="card">
       ${e.rank <= 3 ? tease(e, span) : ''}
       <div class="card-rank"><span>第</span><b>${e.rank}</b><span>位</span></div>
@@ -94,13 +94,16 @@ const entryHtml = (e, span) => `
         <div class="badge"><b>${e.rank}</b><span>位</span></div>
         <div class="meta">
           ${moveHtml(e)}
-          <div class="line"><h2>${esc(e.title)}</h2></div>
-          <div class="line"><p>${esc(e.artist)}</p></div>
+          <div class="line"><h2>${esc(e.head ?? e.title)}</h2></div>
+          <div class="line"><p>${esc(e.sub ?? e.artist)}</p></div>
           ${e.plays != null ? `<div class="count"><b>${e.plays}</b>回 <span>${Math.round(e.ms / 60000)}分</span></div>${srcBar(e.by)}${srcLegend(e.by)}` : '<div class="count">Spotify のトップトラック</div>'}
         </div>
       </div>
     </div>
   </section>`;
+
+// "週間アーティストチャート", "週間 tayori ソングチャート"
+const KIND = c => (c.kind === 'artists' ? 'アーティスト' : c.kind === 'albums' ? 'アルバム' : c.artist ? 'ソング' : '');
 
 const PERIOD = {
   week: { name: '週間', now: '今週', span: 'この1週間' },
@@ -125,7 +128,7 @@ export async function runShow({ chart, stage, root, onExit }) {
       <div class="intro">
         <p class="intro-when">${range}</p>
         <h1 class="intro-title">Heavy<br>Rotation</h1>
-        <p class="intro-sub">${chart.stale ? `記録が${fmt.format(chart.end - 1)}までしかないため、その日までの${P.name}チャートです。` : `${P.name}チャート、${n}位から発表します`}</p>
+        <p class="intro-sub">${chart.stale ? `記録が${fmt.format(chart.end - 1)}までしかないため、その日までの${P.name}チャートです。` : `${chart.artist ? `${chart.artist}の` : ''}${P.name}${KIND(chart)}チャート、${n}位から発表します`}</p>
       </div>
       <div class="slot">${entries.map(e => entryHtml(e, P.span)).join('')}</div>
       <div class="blackout"></div>
@@ -138,7 +141,7 @@ export async function runShow({ chart, stage, root, onExit }) {
         <p class="sum">${h.plays.toLocaleString()}回再生、${h.tracks.toLocaleString()}曲、${h.artists.toLocaleString()}組のアーティスト。${h.peakHour != null ? `よく聴くのは${h.peakHour}時台。` : ''}</p></div>` : ''}
       <div class="finale">
         <header><h2>Heavy Rotation</h2><p>${P.name}チャート ${range}</p></header>
-        <ol>${entries.map(e => `<li style="--accent:${e.color}"><b class="pos">${e.rank}</b>${e.art ? `<img src="${esc(e.art)}" alt="">` : '<i class="noart"></i>'}<div class="t"><span>${esc(e.title)}</span><small>${esc(e.artist)}</small></div>${moveHtml(e)}${e.plays != null ? `<span class="n">${e.plays}回</span>${srcBar(e.by, 'mini')}` : ''}</li>`).join('')}</ol>
+        <ol>${entries.map(e => `<li style="--accent:${e.color}"><b class="pos">${e.rank}</b>${e.art ? `<img src="${esc(e.art)}" alt="">` : '<i class="noart"></i>'}<div class="t"><span>${esc(e.head ?? e.title)}</span><small>${esc(e.sub ?? e.artist)}</small></div>${moveHtml(e)}${e.plays != null ? `<span class="n">${e.plays}回</span>${srcBar(e.by, 'mini')}` : ''}</li>`).join('')}</ol>
         <div class="finale-actions"><button class="replay">もう一度見る</button><button class="exit">最初の画面に戻る</button></div>
       </div>
       <canvas class="viz" aria-hidden="true"></canvas>

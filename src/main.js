@@ -1,10 +1,10 @@
 import '@fontsource-variable/archivo/wdth.css';
 import './style.css';
 import gsap from 'gsap';
-import { parseFile, buildChart, demoPlays, mergePlays, newSinceLast, ytToResolve, settleYouTube, nicoPlays } from './data.js';
+import { parseFile, buildChart, demoPlays, mergePlays, newSinceLast, ytToResolve, settleYouTube, nicoPlays, topArtists } from './data.js';
 import {
   SPOTIFY_ID, LASTFM_KEY, APPLE_TOKEN, spotifyLogin, spotifyLogout, spotifyToken, spotifyRecent, spotifyTop, lastfmFetch, listenbrainzFetch, resolveVideos,
-  appleLinked, appleLogin, appleLogout, appleRecent, ytStatus, ytLogin, ytLogout, ytRecent,
+  appleLinked, appleLogin, appleLogout, appleRecent, ytStatus, ytLogin, ytLogout, ytRecent, lookup,
 } from './sources.js';
 import { createStage } from './stage.js';
 import { runShow } from './show.js';
@@ -28,9 +28,9 @@ function kv(mode, op) {
   });
 }
 let plays = await kv('readonly', s => s.get('plays')).catch(() => null) || [];
-let spTop = null, period = 'week';
+let spTop = null, period = 'week', kind = 'songs';
 // once: the old merge dropped songs played on repeat; re-read ListenBrainz / Last.fm in full to get them back
-if (!localStorage.getItem('merge_v2')) { ['lb_from', 'fm_from'].forEach(k => localStorage.removeItem(k)); localStorage.setItem('merge_v2', '1'); }
+if (!localStorage.getItem('merge_v3')) { ['lb_from', 'fm_from'].forEach(k => localStorage.removeItem(k)); localStorage.setItem('merge_v3', '1'); } // v3: also backfills album names
 
 const save = () => kv('readwrite', s => s.put(plays, 'plays')).then(() => '',
   () => 'ブラウザに記録を保存できませんでした。今回は使えますが、次に開いたときはもう一度読み込んでください。');
@@ -82,6 +82,7 @@ function refresh(msg = status.textContent) {
   $('lbState').classList.toggle('warn', !!lbLatest && !lbHave);
   status.textContent = msg;
   $('clear').hidden = !plays.length;
+  fillArtists();
 }
 
 const linked = () => auth() || appleLinked() || yts?.linked || !!localStorage.getItem('fm_user') || !!localStorage.getItem('lb_user');
@@ -196,6 +197,13 @@ home.ondragover = e => { e.preventDefault(); home.classList.add('over'); };
 home.ondragleave = e => { if (e.target === home) home.classList.remove('over'); };
 home.ondrop = e => { e.preventDefault(); home.classList.remove('over'); importFiles(e.dataTransfer.files); };
 document.querySelectorAll('[name=period]').forEach(r => r.onchange = () => { period = r.value; });
+document.querySelectorAll('[name=kind]').forEach(r => r.onchange = () => { kind = r.value; $('artistPick').hidden = kind !== 'songs'; });
+// the artists you play most, to rank just one artist's songs
+function fillArtists() {
+  const sel = $('artistPick'), keep = sel.value;
+  sel.replaceChildren(new Option('すべてのアーティスト', ''), ...topArtists(plays.length ? plays : demoPlays()).map(a => new Option(`${a.name} の曲`, a.name)));
+  sel.value = [...sel.options].some(o => o.value === keep) ? keep : '';
+}
 
 $('spLogin').disabled = !SPOTIFY_ID;
 $('spLogin').title = SPOTIFY_ID ? '' : '.env に VITE_SPOTIFY_CLIENT_ID を設定すると使えます';
@@ -257,16 +265,28 @@ $('clear').onclick = async () => {
   refresh(await save());
 };
 
-function chartFor(source) {
-  if (!source.some(p => p.src !== 'spotify-api') && spTop) {
+async function chartFor(source) {
+  const artist = kind === 'songs' ? $('artistPick').value : '';
+  if (kind === 'songs' && !artist && !source.some(p => p.src !== 'spotify-api') && spTop) {
     return { period, entries: spTop[period].slice(0, 20), highlights: null };
   }
-  return buildChart(source, period);
+  const albums = {};
+  if (kind === 'albums') {
+    // most plays don't carry an album name: look up the period's top songs that lack one (cached)
+    const need = (buildChart(source, period, 80) || { entries: [] }).entries.filter(e => !e.album);
+    for (let i = 0; i < need.length; i++) {
+      status.textContent = `アルバムを調べています（${i + 1} / ${need.length}）`;
+      const x = await lookup(need[i].title, need[i].artist);
+      if (x?.album) albums[need[i].key] = x.album;
+    }
+    status.textContent = '';
+  }
+  return buildChart(source, period, 20, Date.now(), { kind, artist, albums });
 }
 
 async function start(source) {
   if (source === plays) { await sync(); source = plays; } // always show the latest
-  const chart = chartFor(source);
+  const chart = await chartFor(source);
   if (!chart?.entries.length) { refresh('この期間の記録がありません。ログインするかファイルを追加するか、サンプルの記録で見てください。'); return; }
   await gsap.to(home, { autoAlpha: 0, scale: 0.96, duration: 0.6, ease: 'power3.in' });
   await runShow({

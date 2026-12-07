@@ -57,7 +57,7 @@ export async function spotifyToken() {
 
 const toPlay = (t, ts) => ({
   title: t.name, artist: t.artists.map(a => a.name).join(', '), ts, ms: t.duration_ms, count: 1,
-  src: 'spotify-api', art: t.album.images[0]?.url,
+  src: 'spotify-api', art: t.album.images[0]?.url, album: t.album.name,
 });
 
 async function spGet(token, path) {
@@ -128,7 +128,7 @@ export async function listenbrainzFetch(user, onProgress, overlapDays = 3) {
     const got = payload.listens.filter(l => l.listened_at > from);
     for (const { listened_at, track_metadata: t } of got) {
       const info = t.additional_info || {};
-      plays.push({ title: t.track_name, artist: t.artist_name, ts: listened_at * 1000, ms: info.duration_ms || AVG_MS, count: 1, src: LB_SRC[info.music_service] || 'listenbrainz' });
+      plays.push({ title: t.track_name, artist: t.artist_name, album: t.release_name || undefined, ts: listened_at * 1000, ms: info.duration_ms || AVG_MS, count: 1, src: LB_SRC[info.music_service] || 'listenbrainz' });
     }
     onProgress?.(plays.length);
     if (got.length < 1000) break;
@@ -159,7 +159,7 @@ export async function lastfmFetch(user, onProgress, overlapDays = 3) {
   }
   const plays = all.flatMap(rt => [].concat(rt.track || []))
     .filter(t => t.date && !t['@attr']?.nowplaying) // the "now playing" row has no timestamp yet
-    .map(t => ({ title: t.name, artist: t.artist['#text'], ts: +t.date.uts * 1000, ms: AVG_MS, count: 1, src: 'lastfm' }));
+    .map(t => ({ title: t.name, artist: t.artist['#text'], album: t.album?.['#text'] || undefined, ts: +t.date.uts * 1000, ms: AVG_MS, count: 1, src: 'lastfm' }));
   localStorage.setItem('fm_from', Math.floor(plays.reduce((m, p) => Math.max(m, p.ts), seen * 1000) / 1000));
   return plays;
 }
@@ -264,13 +264,13 @@ export async function resolveVideos(ids, known = {}, onProgress) {
 const cache = JSON.parse(localStorage.getItem('itunes') || '{}');
 export async function lookup(title, artist) {
   const k = `${title}|${artist}`;
-  if (!(k in cache)) {
+  if (!(k in cache) || (cache[k] && !('album' in cache[k]))) { // entries cached before albums were kept: look again
     try {
       const r = await fetch('https://itunes.apple.com/search?' + new URLSearchParams({
         term: `${title} ${artist}`, entity: 'song', limit: 1, country: 'JP',
       }));
       const x = (await r.json()).results[0];
-      cache[k] = x ? { art: x.artworkUrl100.replace('100x100bb', '1000x1000bb'), preview: x.previewUrl } : null;
+      cache[k] = x ? { art: x.artworkUrl100.replace('100x100bb', '1000x1000bb'), preview: x.previewUrl, album: x.collectionName || '' } : null;
       localStorage.setItem('itunes', JSON.stringify(cache));
     } catch { return null; } // offline / rate-limited: show gradient instead, retry next time
   }

@@ -22,7 +22,7 @@ function parseSpotifyExtended(rows) {
     .map(r => ({
       title: r.master_metadata_track_name,
       artist: r.master_metadata_album_artist_name || '',
-      ts: Date.parse(r.ts), ms: r.ms_played, count: 1, src: 'spotify',
+      ts: Date.parse(r.ts), ms: r.ms_played, count: 1, src: 'spotify', album: r.master_metadata_album_album_name || undefined,
     }));
 }
 
@@ -162,13 +162,15 @@ export function mergePlays(have, add, tol = 6 * 60000) {
   // each stored play absorbs at most one incoming play (the nearest in time): a song on repeat is several
   // plays minutes apart, which a plain "any stored play within 6 min?" check collapsed into one
   const idx = new Map();
-  for (const p of have) { const t = ident(p).t; (idx.get(t) || idx.set(t, []).get(t)).push(p.ts); }
+  for (const p of have) { const t = ident(p).t; (idx.get(t) || idx.set(t, []).get(t)).push(p); }
   const fresh = [];
   for (const p of add) {
     const near = idx.get(ident(p).t) || [];
     let j = -1;
-    near.forEach((ts, k) => { if (Math.abs(ts - p.ts) < tol && (j < 0 || Math.abs(ts - p.ts) < Math.abs(near[j] - p.ts))) j = k; });
-    if (j >= 0) near.splice(j, 1); else fresh.push(p);
+    near.forEach((q, k) => { if (Math.abs(q.ts - p.ts) < tol && (j < 0 || Math.abs(q.ts - p.ts) < Math.abs(near[j].ts - p.ts))) j = k; });
+    if (j < 0) { fresh.push(p); continue; }
+    if (p.album && !near[j].album) near[j].album = p.album; // a re-read can fill in what an older import lacked
+    near.splice(j, 1);
   }
   return have.concat(fresh);
 }
@@ -188,7 +190,7 @@ function rank(plays) {
       for (const x of a) if (!e.arts.includes(x)) e.arts.push(x);
       if (e.src === 'youtube' && src !== 'youtube') Object.assign(e, { title: p.title, artist: p.artist, src }); // video titles are the noisiest
     }
-    e.plays += p.count; e.ms += p.ms; e.art ||= p.art;
+    e.plays += p.count; e.ms += p.ms; e.art ||= p.art; e.album ||= p.album;
     e.by[src] = (e.by[src] || 0) + p.count;
   }
   all.sort((x, y) => y.plays - x.plays || y.ms - x.ms).forEach((e, i) => { e.rank = i + 1; });
@@ -242,7 +244,11 @@ export function newSinceLast(prev, list, since, now) {
 
 // Rolling window ending now, compared with the window before it. If the newest play is older than the window
 // (only an old export loaded), end at that play instead and flag the chart as stale.
-export function buildChart(plays, period, size = 20, now = Date.now()) {
+// kind: 'songs' (optionally only `artist`'s songs), 'artists' or 'albums'. An artist / album entry carries its
+// most-played song (title/artist/art), which is what the show plays, plus head/sub for what it displays.
+// albums: song key → album name for songs whose plays don't say (looked up elsewhere).
+export function buildChart(plays, period, size = 20, now = Date.now(), { kind = 'songs', artist = '', albums = {} } = {}) {
+  if (artist) { const a = artistKey(artist); plays = plays.filter(p => artistsOf(p.artist).some(x => artistKey(x) === a)); }
   if (!plays.length) return null;
   const days = PERIODS[period];
   const newest = plays.reduce((m, p) => Math.max(m, p.ts), 0); // spread would overflow the stack on 100k+ plays
@@ -252,11 +258,58 @@ export function buildChart(plays, period, size = 20, now = Date.now()) {
   const cur = plays.filter(p => p.ts >= start && p.ts < end);
   const prev = rank(plays.filter(p => p.ts >= prevStart && p.ts < start));
   const ranked = rank(cur);
-  const entries = ranked.entries.slice(0, size).map(e => {
-    const last = prev.find(e.t, e.arts)?.rank ?? null;
-    return { ...e, key: e.t + '\u0000' + e.arts[0], last, move: last == null ? 'new' : last - e.rank };
-  });
-  return { period, start, end, stale, entries, highlights: highlights(cur, ranked.entries.length) };
+  let entries;
+  if (kind === 'songs') {
+    entries = ranked.entries.slice(0, size).map(e => {
+      const last = prev.find(e.t, e.arts)?.rank ?? null;
+      return { ...e, key: songKey(e), last, move: last == null ? 'new' : last - e.rank };
+    });
+  } else {
+    const keyOf = kind === 'artists' ? e => artistsOf(e.artist)[0] || null
+      : e => { const al = e.album || albums[songKey(e)]; return al ? cleanAlbum(al) + '\u0000' + artistKey(artistsOf(e.artist)[0] || '') : null; };
+    const before = new Map(group(prev.entries, keyOf).map(g => [g.key, g.rank]));
+    entries = group(ranked.entries, keyOf).slice(0, size).map(g => {
+      const last = before.get(g.key) ?? null, top = g.top;
+      const head = kind === 'artists' ? g.name : cleanAlbum(g.name.split('\u0000')[0]);
+      const more = `「${top.title}」${g.songs > 1 ? `ほか${g.songs - 1}曲` : ''}`;
+      const sub = kind === 'artists' ? more : `${artistsOf(top.artist)[0] || top.artist}　${more}`;
+      return { ...top, key: g.key, rank: g.rank, plays: g.plays, ms: g.ms, by: g.by, head, sub, last, move: last == null ? 'new' : last - g.rank };
+    });
+  }
+  return { period, kind, artist, start, end, stale, entries, highlights: highlights(cur, ranked.entries.length) };
+}
+
+const songKey = e => e.t + '\u0000' + e.arts[0];
+const artistKey = a => (a || '').normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+const cleanAlbum = a => a.replace(/\s+-\s+(Single|EP)$/i, '');
+
+// Song entries (already ranked, most played first) grouped by artist or album; `top` = the group's most-played song.
+function group(songs, keyOf) {
+  const m = new Map();
+  for (const e of songs) {
+    const k = keyOf(e);
+    if (!k) continue;
+    const id = k.includes('\u0000') ? k : artistKey(k);
+    let g = m.get(id);
+    if (!g) m.set(id, g = { key: id, name: k, top: e, plays: 0, ms: 0, by: {}, songs: 0 });
+    g.plays += e.plays; g.ms += e.ms; g.songs++;
+    for (const [s, n] of Object.entries(e.by)) g.by[s] = (g.by[s] || 0) + n;
+  }
+  const all = [...m.values()].sort((x, y) => y.plays - x.plays || y.ms - x.ms);
+  all.forEach((g, i) => { g.rank = i + 1; });
+  return all;
+}
+
+// Artists by all-time plays, for picking whose songs to rank.
+export function topArtists(plays, n = 60) {
+  const m = new Map();
+  for (const p of plays) {
+    const a = artistsOf(p.artist)[0];
+    if (!a) continue;
+    const k = artistKey(a), x = m.get(k) || m.set(k, { name: a, plays: 0 }).get(k);
+    x.plays += p.count;
+  }
+  return [...m.values()].sort((x, y) => y.plays - x.plays).slice(0, n);
 }
 
 function highlights(plays, tracks) {

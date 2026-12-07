@@ -22,6 +22,14 @@
       <label><input type="radio" name="period" value="year">年間</label>
     </fieldset>
 
+    <fieldset class="periods kinds">
+      <legend>ランキングの種類</legend>
+      <label><input type="radio" name="kind" value="songs" checked>曲</label>
+      <label><input type="radio" name="kind" value="artists">アーティスト</label>
+      <label><input type="radio" name="kind" value="albums">アルバム</label>
+      <select id="artistPick" aria-label="曲のランキングをアーティストで絞り込む"><option value="">すべてのアーティスト</option></select>
+    </fieldset>
+
     <section class="sources" aria-labelledby="live-h">
       <h2 id="live-h">ログインして集計</h2>
       <div class="login">

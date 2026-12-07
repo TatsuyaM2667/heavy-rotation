@@ -206,3 +206,23 @@ test('niconico watch history: first import counts the last view, later imports c
   assert.equal(b.plays.length, 3);
   assert.equal(nicoPlays([row(15, '2026-12-07T12:00:00+09:00')], b.seen).plays.length, 0);
 });
+
+test('artist, album and per-artist charts; each entry plays its most-played song', async () => {
+  const { buildChart, topArtists } = await import('../src/data.js');
+  const now = Date.UTC(2026, 11, 7), H = 3600e3;
+  const P = (title, artist, n, album) => Array.from({ length: n }, (_, i) => ({ title, artist, album, ts: now - (i + 1) * H, ms: 200000, count: 1, src: 'spotify' }));
+  const plays = [
+    ...P('オリイト', 'tayori', 5, 'オリイト'), ...P('月の唄', 'tayori', 4, 'memento'), ...P('メメント', 'tayori', 2, 'memento'),
+    ...P('快晴', 'Orangestar', 6, 'And So Henceforth,'), ...P('Henceforth', 'Orangestar', 1, 'And So Henceforth,'),
+    ...P('ただ君に晴れ', 'ヨルシカ', 3), // no album on the plays: comes from the lookup map
+  ];
+  const art = buildChart(plays, 'week', 20, now, { kind: 'artists' }).entries;
+  assert.deepEqual(art.map(e => [e.head, e.plays, e.title]), [['tayori', 11, 'オリイト'], ['Orangestar', 7, '快晴'], ['ヨルシカ', 3, 'ただ君に晴れ']]);
+  const songs = buildChart(plays, 'week', 20, now).entries;
+  const key = songs.find(e => e.title === 'ただ君に晴れ').key;
+  const alb = buildChart(plays, 'week', 20, now, { kind: 'albums', albums: { [key]: '負け犬にアンコールはいらない' } }).entries;
+  assert.deepEqual(alb.map(e => [e.head, e.plays, e.title]), [['And So Henceforth,', 7, '快晴'], ['memento', 6, '月の唄'], ['オリイト', 5, 'オリイト'], ['負け犬にアンコールはいらない', 3, 'ただ君に晴れ']]);
+  const mine = buildChart(plays, 'week', 20, now, { artist: 'tayori' }).entries;
+  assert.deepEqual(mine.map(e => e.title), ['オリイト', '月の唄', 'メメント']);
+  assert.deepEqual(topArtists(plays).map(a => a.name), ['tayori', 'Orangestar', 'ヨルシカ']);
+});
