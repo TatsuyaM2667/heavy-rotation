@@ -6,6 +6,7 @@ const AVG_MS = 210000; // shortcut: YouTube exports carry no duration, so assume
 
 export function parseFile(name, text) {
   if (name.toLowerCase().endsWith('.csv')) return parseAppleCsv(text);
+  if (/\.html?$/i.test(name)) return parseYouTubeHtml(text);
   const json = JSON.parse(text);
   if (!Array.isArray(json)) throw new Error(`${name} は読み込めない形式です。Spotify と YouTube は .json、Apple Music は .csv を選んでください。`);
   const s = json.find(Boolean) || {};
@@ -38,6 +39,35 @@ function parseSpotifyAccount(rows) {
 
 // Google Takeout "watch-history.json" (YouTube + YouTube Music). Rows that look like music are plays; every
 // other video is kept as `maybe` so settleYouTube() can still turn an MV watched on plain YouTube into a play.
+// Takeout's default watch-history.html: same records as the JSON export, one "outer-cell" each. Turned into the
+// JSON shape so the music / MV handling stays in one place. Ads ("Google 広告から") have no channel, like in JSON.
+function parseYouTubeHtml(html) {
+  const text = s => s.replace(/<[^>]+>/g, '').replace(/&nbsp;|&emsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
+  const rows = [];
+  for (const cell of html.split('<div class="outer-cell').slice(1)) {
+    const body = cell.match(/mdl-typography--body-1">([\s\S]*?)<\/div>/)?.[1] || '';
+    const links = [...body.matchAll(/<a href="([^"]*)">([\s\S]*?)<\/a>/g)];
+    const video = links.find(l => /watch\?v=/.test(l[1])), channel = links.find(l => /\/channel\/|\/@/.test(l[1]));
+    const when = body.split('<br>').map(text).reverse().find(s => /\d:\d\d:\d\d/.test(s));
+    if (!video || !when) continue;
+    rows.push({
+      header: text(cell.match(/mdl-typography--title">([\s\S]*?)<\/p>/)?.[1] || ''),
+      title: text(video[2]), titleUrl: text(video[1]), time: htmlTime(when),
+      subtitles: channel ? [{ name: text(channel[2]) }] : undefined,
+    });
+  }
+  if (!rows.length) throw new Error('この HTML から YouTube の再生履歴が見つかりませんでした。watch-history.html を選んでください。');
+  return parseYouTube(rows);
+}
+const TZ = { JST: '+09:00', KST: '+09:00', UTC: 'Z', GMT: 'Z' };
+// "2026/12/07 11:38:37 JST" (ja) → ISO; other locales ("Dec 7, 2026, 11:38:37 AM JST") are left to Date.parse
+function htmlTime(s) {
+  const m = s.match(/(\d{4})\/(\d{1,2})\/(\d{1,2}) (\d{1,2}):(\d\d):(\d\d)(?: ([A-Z]{2,4}))?/), z = n => n.padStart(2, '0');
+  if (m) return `${m[1]}-${z(m[2])}-${z(m[3])}T${z(m[4])}:${m[5]}:${m[6]}${TZ[m[7]] ?? ''}`;
+  return s.replace(/\u202f/g, ' ').replace(/ ([A-Z]{2,4})$/, (_, t) => (TZ[t] ? ` GMT${TZ[t] === 'Z' ? '' : TZ[t].replace(':', '')}` : ''));
+}
+
 function parseYouTube(rows) {
   const out = [];
   for (const r of rows) {

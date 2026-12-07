@@ -226,3 +226,18 @@ test('artist, album and per-artist charts; each entry plays its most-played song
   assert.deepEqual(mine.map(e => e.title), ['オリイト', '月の唄', 'メメント']);
   assert.deepEqual(topArtists(plays).map(a => a.name), ['tayori', 'Orangestar', 'ヨルシカ']);
 });
+
+test('YouTube watch-history.html (Takeout default) reads like the JSON export', () => {
+  const cell = (head, body) => `<div class="outer-cell mdl-cell"><div class="mdl-grid"><div class="header-cell"><p class="mdl-typography--title">${head}<br></p></div><div class="content-cell mdl-cell mdl-cell--6-col mdl-typography--body-1">${body}</div></div></div>`;
+  const html = '<html><body>' + [
+    cell('YouTube', '<a href="https://www.youtube.com/watch?v=aRiVUVNUhIs">忘れらんねえよ「なんもねえ」Music Video</a> を視聴しました<br><a href="https://www.youtube.com/channel/UC1">忘れらんねえよ</a><br>2026/11/12 2:52:42 JST<br>'),
+    cell('YouTube Music', '<a href="https://music.youtube.com/watch?v=abcdefghijk">オリイト</a> を視聴しました<br><a href="https://www.youtube.com/channel/UC2">tayori - Topic</a><br>2026/12/07 11:38:37 JST<br>'),
+    cell('YouTube', '<a href="https://www.youtube.com/watch?v=2FZr1Yc6Fv4">ルンバが最安値 &amp; 送料無料</a> を視聴しました<br>2026/11/12 2:43:53 JST<br>'), // ad: no channel
+  ].join('') + '</body></html>';
+  const p = parseFile('watch-history.html', html);
+  assert.deepEqual(p.map(x => [x.title, x.artist, x.vid, !!x.ytm]), [
+    ['忘れらんねえよ「なんもねえ」Music Video', '忘れらんねえよ', 'aRiVUVNUhIs', false],
+    ['オリイト', 'tayori', 'abcdefghijk', true],
+  ]);
+  assert.equal(p[0].ts, Date.parse('2026-11-12T02:52:42+09:00'));
+});
