@@ -188,6 +188,8 @@ async function importFiles(files) {
         await kv('readwrite', s => s.put(meta, 'ytmeta')).catch(() => {});
       }
       add = settleYouTube(add, meta, plays);
+      // a Takeout file is the whole history: it replaces what an earlier one gave (judged by older rules)
+      if (ids.length) plays = plays.filter(p => !(p.src === 'youtube' && p.vid));
       plays = mergePlays(plays, add);
     } catch (e) { errs.push(e.message); }
   }
